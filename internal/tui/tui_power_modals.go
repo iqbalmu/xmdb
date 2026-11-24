@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/atotto/clipboard"
@@ -57,16 +58,24 @@ type doctorModalState struct {
 	loading bool
 }
 
+const (
+	editOptionGlobalGroup = "Global (no group)"
+	editOptionNewGroup    = "+ New group..."
+)
+
 type editDBModalState struct {
-	origName   string
-	origGroup  string
-	nameInput  textinput.Model
-	groupInput textinput.Model
-	focusField int // 0=name, 1=group
-	errMsg     string
+	origName     string
+	origGroup    string
+	nameInput    textinput.Model
+	groupInput   textinput.Model
+	groupOptions []string
+	groupCursor  int
+	customGroup  bool
+	focusField   int // 0=name, 1=group
+	errMsg       string
 }
 
-func newEditDBModalState(db *state.Database) editDBModalState {
+func newEditDBModalState(db *state.Database, knownGroups []string) editDBModalState {
 	ni := textinput.New()
 	ni.CharLimit = 50
 	ni.Width = 42
@@ -76,15 +85,46 @@ func newEditDBModalState(db *state.Database) editDBModalState {
 	gi := textinput.New()
 	gi.CharLimit = 30
 	gi.Width = 42
-	gi.Placeholder = "global (leave empty to ungroup)"
-	gi.SetValue(db.Group)
+	gi.Placeholder = "e.g. work, personal"
+
+	seen := map[string]bool{}
+	var groups []string
+	for _, g := range knownGroups {
+		g = strings.TrimSpace(g)
+		if g == "" || strings.EqualFold(g, service.GlobalGroupLabel) || seen[g] {
+			continue
+		}
+		seen[g] = true
+		groups = append(groups, g)
+	}
+	if db.Group != "" && !strings.EqualFold(db.Group, service.GlobalGroupLabel) && !seen[db.Group] {
+		groups = append(groups, db.Group)
+	}
+	sort.Strings(groups)
+
+	options := make([]string, 0, len(groups)+2)
+	options = append(options, editOptionGlobalGroup)
+	options = append(options, groups...)
+	options = append(options, editOptionNewGroup)
+
+	cursor := 0
+	if db.Group != "" {
+		for i, opt := range options {
+			if opt == db.Group {
+				cursor = i
+				break
+			}
+		}
+	}
 
 	return editDBModalState{
-		origName:   db.Name,
-		origGroup:  db.Group,
-		nameInput:  ni,
-		groupInput: gi,
-		focusField: 0,
+		origName:     db.Name,
+		origGroup:    db.Group,
+		nameInput:    ni,
+		groupInput:   gi,
+		groupOptions: options,
+		groupCursor:  cursor,
+		focusField:   0,
 	}
 }
 
@@ -423,8 +463,10 @@ func renderDoctorModal(st doctorModalState, width int) string {
 
 func renderEditDBModal(st editDBModalState, width int) string {
 	w := min(62, max(44, width-8))
+	innerW := max(24, w-6)
 	var b strings.Builder
 	b.WriteString(styleModalTitle.Render(fmt.Sprintf("Edit Database '%s'", st.origName)) + "\n\n")
+
 	nameLbl := styleMutedText.Render("  Name:")
 	grpLbl := styleMutedText.Render("  Group:")
 	if st.focusField == 0 {
@@ -432,16 +474,51 @@ func renderEditDBModal(st editDBModalState, width int) string {
 	} else {
 		grpLbl = lipgloss.NewStyle().Bold(true).Foreground(colorPrimary).Render("▸ Group:")
 	}
+
 	b.WriteString(nameLbl + "\n" + st.nameInput.View() + "\n\n")
-	b.WriteString(grpLbl + "\n" + st.groupInput.View() + "\n")
+
+	if st.customGroup {
+		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(colorPrimary).Render("▸ New Group:") + "\n")
+		b.WriteString(st.groupInput.View() + "\n")
+	} else {
+		start, end := visibleWindow(len(st.groupOptions), st.groupCursor, 6)
+		b.WriteString(grpLbl + scrollWindowIndicator(start, end, len(st.groupOptions)) + "\n")
+		for i := start; i < end; i++ {
+			opt := st.groupOptions[i]
+			isCurrent := (opt == editOptionGlobalGroup && st.origGroup == "") || (opt == st.origGroup)
+			label := opt
+			if isCurrent {
+				label += " (current)"
+			}
+			if i == st.groupCursor {
+				if st.focusField == 1 {
+					b.WriteString(styleSelectedRow.Width(innerW).Render("▸ "+label) + "\n")
+				} else {
+					b.WriteString(styleSubtleText.Render("▸ "+label) + "\n")
+				}
+			} else {
+				if opt == editOptionNewGroup {
+					b.WriteString("  " + lipgloss.NewStyle().Foreground(colorAccent).Render(label) + "\n")
+				} else {
+					b.WriteString("  " + label + "\n")
+				}
+			}
+		}
+	}
+
 	if st.errMsg != "" {
 		b.WriteString("\n" + styleErrorText.Render(st.errMsg) + "\n")
 	}
-	b.WriteString("\n" + renderKeycapHints([]keyHint{
-		{key: "Tab", label: "switch field"},
-		{key: "Enter", label: "save"},
-		{key: "Esc", label: "cancel"},
-	}))
+
+	var hints []keyHint
+	if st.customGroup {
+		hints = []keyHint{{key: "Enter", label: "save"}, {key: "Esc", label: "back to list"}}
+	} else if st.focusField == 1 {
+		hints = []keyHint{{key: "↑/↓", label: "select"}, {key: "Tab", label: "name"}, {key: "Enter", label: "save"}, {key: "Esc", label: "cancel"}}
+	} else {
+		hints = []keyHint{{key: "Tab", label: "group"}, {key: "Enter", label: "save"}, {key: "Esc", label: "cancel"}}
+	}
+	b.WriteString("\n" + renderKeycapHints(hints))
 	return styleModal.Width(w).Render(b.String())
 }
 
@@ -685,24 +762,8 @@ func (m dashboardModel) updatePowerModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 
 	case modalEditDB:
 		st := &m.editDBState
-		switch msg.String() {
-		case "esc":
-			m.modal = modalNone
-			return m, m.setToast("Edit cancelled", false)
-		case "tab", "shift+tab":
-			if st.focusField == 0 {
-				st.focusField = 1
-				st.nameInput.Blur()
-				st.groupInput.Focus()
-			} else {
-				st.focusField = 0
-				st.groupInput.Blur()
-				st.nameInput.Focus()
-			}
-			return m, textinput.Blink
-		case "enter":
+		submitEdit := func(newGroup string) (tea.Model, tea.Cmd) {
 			newName := strings.TrimSpace(st.nameInput.Value())
-			newGroup := strings.TrimSpace(st.groupInput.Value())
 			if newName != st.origName {
 				stateMgr, err := state.NewManager()
 				if err != nil {
@@ -724,14 +785,87 @@ func (m dashboardModel) updatePowerModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 			m.busy = fmt.Sprintf("Updating '%s'...", st.origName)
 			return m, tea.Batch(m.spinner.Tick, editDBCmd(m.runtimeMode, st.origName, newName, st.origGroup, newGroup))
 		}
-		var cmd tea.Cmd
-		if st.focusField == 0 {
-			st.nameInput, cmd = st.nameInput.Update(msg)
-		} else {
+
+		if st.customGroup {
+			switch msg.String() {
+			case "esc":
+				st.customGroup = false
+				st.groupInput.Blur()
+				st.errMsg = ""
+				return m, nil
+			case "tab", "shift+tab":
+				st.focusField = 0
+				st.groupInput.Blur()
+				st.nameInput.Focus()
+				return m, textinput.Blink
+			case "enter":
+				newGroup := strings.TrimSpace(st.groupInput.Value())
+				if newGroup == "" {
+					st.errMsg = "Group name cannot be empty"
+					return m, nil
+				}
+				return submitEdit(newGroup)
+			}
+			var cmd tea.Cmd
 			st.groupInput, cmd = st.groupInput.Update(msg)
+			st.errMsg = ""
+			return m, cmd
 		}
-		st.errMsg = ""
-		return m, cmd
+
+		switch msg.String() {
+		case "esc":
+			m.modal = modalNone
+			return m, m.setToast("Edit cancelled", false)
+		case "tab", "shift+tab":
+			if st.focusField == 0 {
+				st.focusField = 1
+				st.nameInput.Blur()
+				return m, nil
+			}
+			st.focusField = 0
+			st.nameInput.Focus()
+			return m, textinput.Blink
+		case "up", "k":
+			if st.focusField == 1 {
+				if st.groupCursor > 0 {
+					st.groupCursor--
+				}
+				return m, nil
+			}
+		case "down", "j":
+			if st.focusField == 1 {
+				if st.groupCursor < len(st.groupOptions)-1 {
+					st.groupCursor++
+				}
+				return m, nil
+			}
+		case "enter":
+			chosen := ""
+			if st.groupCursor >= 0 && st.groupCursor < len(st.groupOptions) {
+				chosen = st.groupOptions[st.groupCursor]
+			}
+			if chosen == editOptionNewGroup {
+				st.focusField = 1
+				st.nameInput.Blur()
+				st.customGroup = true
+				st.groupInput.SetValue("")
+				st.groupInput.Focus()
+				st.errMsg = ""
+				return m, textinput.Blink
+			}
+			if chosen == editOptionGlobalGroup {
+				chosen = ""
+			}
+			return submitEdit(chosen)
+		}
+
+		if st.focusField == 0 {
+			var cmd tea.Cmd
+			st.nameInput, cmd = st.nameInput.Update(msg)
+			st.errMsg = ""
+			return m, cmd
+		}
+		return m, nil
 
 	case modalRowInspect:
 		switch msg.String() {
@@ -908,7 +1042,7 @@ func (m dashboardModel) executePaletteAction(action string) (tea.Model, tea.Cmd)
 		return m, runDoctorCmd(m.runtimeMode)
 	case "edit":
 		if sel != nil {
-			m.editDBState = newEditDBModalState(sel.db)
+			m.editDBState = newEditDBModalState(sel.db, m.knownGroupNames())
 			m.modal = modalEditDB
 			return m, textinput.Blink
 		}

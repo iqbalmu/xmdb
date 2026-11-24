@@ -199,6 +199,21 @@ func (m dashboardModel) groupEntries(group string) []dbEntry {
 	}
 	return out
 }
+
+func (m dashboardModel) knownGroupNames() []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, e := range m.entries {
+		g := strings.TrimSpace(e.db.Group)
+		if g == "" || strings.EqualFold(g, service.GlobalGroupLabel) || seen[g] {
+			continue
+		}
+		seen[g] = true
+		out = append(out, g)
+	}
+	sort.Strings(out)
+	return out
+}
 func (m *dashboardModel) selectDBByName(name string) bool {
 	for i, r := range m.rows {
 		if !r.isGroup && r.entry != nil && r.entry.db.Name == name {

@@ -135,3 +135,65 @@ func TestResponsiveFooterAndHeaderAndInfoScroll(t *testing.T) {
 		t.Fatalf("expected Credentials card visible after scrolling Info viewport")
 	}
 }
+
+func TestEditDBModalSelectableGroupListAndNewGroup(t *testing.T) {
+	m := newDashboardModel()
+	m.busy = ""
+	m.entries = []dbEntry{
+		{db: &state.Database{Name: "appdb", Provider: "postgres", Port: 5432, Group: "work"}},
+		{db: &state.Database{Name: "analytics", Provider: "mysql", Port: 3306, Group: "personal"}},
+		{db: &state.Database{Name: "cache", Provider: "redis", Port: 6379, Group: ""}},
+	}
+	m.applyFilter()
+	m.selectDBByName("appdb")
+
+	// Press 'E' to open Edit DB modal
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'E'}})
+	m = next.(dashboardModel)
+	if m.modal != modalEditDB {
+		t.Fatalf("expected modalEditDB, got %v", m.modal)
+	}
+
+	// Group options should be [Global, personal, work, + New group...], cursor on "work" (index 2)
+	wantOpts := []string{editOptionGlobalGroup, "personal", "work", editOptionNewGroup}
+	if len(m.editDBState.groupOptions) != len(wantOpts) {
+		t.Fatalf("groupOptions = %v, want %v", m.editDBState.groupOptions, wantOpts)
+	}
+	for i, w := range wantOpts {
+		if m.editDBState.groupOptions[i] != w {
+			t.Fatalf("groupOptions[%d] = %q, want %q", i, m.editDBState.groupOptions[i], w)
+		}
+	}
+	if m.editDBState.groupCursor != 2 {
+		t.Fatalf("expected initial groupCursor=2 (work), got %d", m.editDBState.groupCursor)
+	}
+
+	rendered := renderEditDBModal(m.editDBState, 80)
+	if !strings.Contains(rendered, "work (current)") || !strings.Contains(rendered, "personal") {
+		t.Fatalf("expected current group marker and known groups in modal:\n%s", rendered)
+	}
+
+	// Tab to Group list, move down to "+ New group...", press Enter -> customGroup mode
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = next.(dashboardModel)
+	if m.editDBState.focusField != 1 {
+		t.Fatalf("expected focusField=1 after Tab, got %d", m.editDBState.focusField)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	m = next.(dashboardModel)
+	if m.editDBState.groupCursor != 3 {
+		t.Fatalf("expected groupCursor=3 (+ New group...), got %d", m.editDBState.groupCursor)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(dashboardModel)
+	if !m.editDBState.customGroup {
+		t.Fatalf("expected customGroup=true after Enter on + New group...")
+	}
+
+	// Esc returns to the group list without closing the modal
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(dashboardModel)
+	if m.editDBState.customGroup || m.modal != modalEditDB {
+		t.Fatalf("expected Esc from customGroup to stay in modalEditDB list, custom=%v modal=%v", m.editDBState.customGroup, m.modal)
+	}
+}

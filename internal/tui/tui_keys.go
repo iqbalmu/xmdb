@@ -262,7 +262,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		if (m.focusPane == 0 || m.activeTab == 0) && m.busy == "" {
 			if sel := m.selected(); sel != nil {
-				m.editDBState = newEditDBModalState(sel.db)
+				m.editDBState = newEditDBModalState(sel.db, m.knownGroupNames())
 				m.modal = modalEditDB
 				return m, textinput.Blink
 			}
