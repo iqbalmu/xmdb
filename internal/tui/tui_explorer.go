@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/iqbalmu/xmdb/internal/container"
 	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
 )
@@ -73,44 +72,20 @@ func fetchTableDetailWithOpts(ctx context.Context, runtimeMode string, dbState *
 		}, nil
 	}
 
-	if docProv, ok := providers.AsDocument(prov); ok {
-		dockerMgr, err := container.NewDockerManager(runtimeMode)
+	if _, ok := providers.AsDocument(prov); ok {
+		total, rawText, err := sampleMongoCollectionDirect(ctx, dbState, tableName, pageSize, offset, opts.Filter)
 		if err != nil {
 			return nil, err
 		}
-		filter := strings.TrimSpace(opts.Filter)
-		if filter == "" {
-			filter = "{}"
-		}
-		var out bytes.Buffer
-		res, err := dockerMgr.Exec(ctx, dbState.ContainerID, dbState.ContainerName,
-			docProv.SampleCollectionCommand(adminCfg, tableName, pageSize, offset, filter), nil, &out)
-		if err != nil {
-			return nil, err
-		}
-		if res.ExitCode != 0 {
-			return nil, fmt.Errorf("sampling collection failed: %s", strings.TrimSpace(res.Stderr))
-		}
-		raw := strings.TrimSpace(out.String())
-		var parsed struct {
-			Total int64             `json:"total"`
-			Docs  []json.RawMessage `json:"docs"`
-		}
-		detail := &tableDetail{
+		return &tableDetail{
 			tableName: tableName,
 			kind:      providers.EngineDocument,
 			page:      opts.Page,
 			pageSize:  pageSize,
 			filter:    opts.Filter,
-			rawText:   raw,
-		}
-		if err := json.Unmarshal([]byte(raw), &parsed); err == nil {
-			detail.totalRows = parsed.Total
-			if pretty, err := json.MarshalIndent(parsed.Docs, "", "  "); err == nil {
-				detail.rawText = string(pretty)
-			}
-		}
-		return detail, nil
+			totalRows: total,
+			rawText:   rawText,
+		}, nil
 	}
 
 	_, conn, err := openDBConn(dbState)
