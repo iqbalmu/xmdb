@@ -101,10 +101,17 @@ func runRestore(name, backupFile string) error {
 }
 
 func restoreDatabase(ctx context.Context, name, backupFile string, stdout io.Writer) (string, int64, string, error) {
-	return service.RestoreDatabaseWithOptions(ctx, runtimeMode, name, backupFile, service.RestoreOptions{
-		NoSnapshot: restoreNoSnapshot,
-		OnProgress: func(msg string) {
-			color.White("  %s", msg)
-		},
-	}, stdout)
+	var (
+		absPath   string
+		sizeBytes int64
+		stderr    string
+	)
+	err := runWithProgress(ctx, cliProgressOpts{Verbose: verboseMode}, func(pCtx context.Context) error {
+		var e error
+		absPath, sizeBytes, stderr, e = service.RestoreDatabaseWithOptions(pCtx, runtimeMode, name, backupFile, service.RestoreOptions{
+			NoSnapshot: restoreNoSnapshot,
+		}, stdout)
+		return e
+	})
+	return absPath, sizeBytes, stderr, err
 }

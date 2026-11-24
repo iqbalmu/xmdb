@@ -44,5 +44,15 @@ func runBackup(name string) error {
 }
 
 func backupDatabase(ctx context.Context, name, outputPath string) (string, int64, string, error) {
-	return service.BackupDatabase(ctx, runtimeMode, name, outputPath)
+	var (
+		absPath   string
+		sizeBytes int64
+		stderr    string
+	)
+	err := runWithProgress(ctx, cliProgressOpts{Verbose: verboseMode}, func(pCtx context.Context) error {
+		var e error
+		absPath, sizeBytes, stderr, e = service.BackupDatabase(pCtx, runtimeMode, name, outputPath)
+		return e
+	})
+	return absPath, sizeBytes, stderr, err
 }

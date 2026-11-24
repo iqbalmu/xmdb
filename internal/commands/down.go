@@ -58,10 +58,13 @@ func runDown() error {
 	}
 	color.Cyan("\n%s project databases from %s...\n", actionLabel, manifestPath)
 
-	results, err := service.DownProject(context.Background(), runtimeMode, manifestPath, service.DownOptions{
-		Remove: downRemove,
-	}, func(msg string) {
-		color.White("  %s", msg)
+	var results []service.DownResult
+	err = runWithProgress(context.Background(), cliProgressOpts{Verbose: verboseMode}, func(pCtx context.Context) error {
+		var e error
+		results, e = service.DownProject(pCtx, runtimeMode, manifestPath, service.DownOptions{
+			Remove: downRemove,
+		}, nil)
+		return e
 	})
 	if err != nil {
 		return err

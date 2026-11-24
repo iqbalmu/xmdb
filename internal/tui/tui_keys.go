@@ -27,8 +27,8 @@ func (m dashboardModel) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, tea.Batch(m.spinner.Tick, removeDBCmd(m.runtimeMode, *sel))
 			}
 			if mode == "reset" {
-				m.busy = fmt.Sprintf("Resetting '%s'...", sel.db.Name)
-				return m, tea.Batch(m.spinner.Tick, resetDBCmd(m.runtimeMode, *sel))
+				m.startBusy(fmt.Sprintf("Resetting '%s'...", sel.db.Name))
+				return m, tea.Batch(m.spinner.Tick, resetDBCmd(m.runtimeMode, *sel, m.progressCh))
 			}
 		}
 		return m, m.setToast("Cancelled", false)
@@ -42,11 +42,11 @@ func (m dashboardModel) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.filterInput.SetValue("")
 			m.filterInput.Blur()
 			m.applyFilter()
-			return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+			return m, m.startLoadDetail()
 		case "enter":
 			m.filtering = false
 			m.filterInput.Blur()
-			return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+			return m, m.startLoadDetail()
 		}
 		var cmd tea.Cmd
 		m.filterInput, cmd = m.filterInput.Update(msg)
@@ -210,6 +210,7 @@ func (m dashboardModel) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			_ = saveQueryHistory(m.queryHistory)
 			m.queryHistIdx = -1
 			m.queryDraft = ""
+			m.queryLoading = true
 			m.busy = "Running query..."
 			return m, tea.Batch(m.spinner.Tick, runQuickSQLCmd(m.runtimeMode, sel.db, q))
 		}
@@ -381,7 +382,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if m.activeTab == 0 {
 				return m, loadMetricsCmd(m.runtimeMode, m.selected())
 			}
-			return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+			return m, m.startLoadDetail()
 		}
 
 	case "shift+tab", "[":
@@ -390,7 +391,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if m.activeTab == 0 {
 				return m, loadMetricsCmd(m.runtimeMode, m.selected())
 			}
-			return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+			return m, m.startLoadDetail()
 		}
 
 	case "1", "2", "3", "4":
@@ -399,7 +400,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if m.activeTab == 0 {
 				return m, loadMetricsCmd(m.runtimeMode, m.selected())
 			}
-			return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+			return m, m.startLoadDetail()
 		}
 
 	case "/":
@@ -453,7 +454,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if strings.TrimSpace(m.filterInput.Value()) != "" {
 			m.filterInput.SetValue("")
 			m.applyFilter()
-			return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+			return m, m.startLoadDetail()
 		}
 
 	case "up", "k":
@@ -465,7 +466,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if m.activeTab == 0 {
 					return m, loadMetricsCmd(m.runtimeMode, m.selected())
 				}
-				return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+				return m, m.startLoadDetail()
 			}
 		} else {
 			if m.activeTab == 2 && m.selectedTable != "" && m.tableDetail != nil && len(m.tableDetail.previewRows) > 0 {
@@ -488,7 +489,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				if m.activeTab == 0 {
 					return m, loadMetricsCmd(m.runtimeMode, m.selected())
 				}
-				return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+				return m, m.startLoadDetail()
 			}
 		} else {
 			if m.activeTab == 2 && m.selectedTable != "" && m.tableDetail != nil && len(m.tableDetail.previewRows) > 0 {
@@ -740,6 +741,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			_ = saveQueryHistory(m.queryHistory)
 			m.queryHistIdx = -1
 			m.queryDraft = ""
+			m.queryLoading = true
 			m.busy = "Running query..."
 			return m, tea.Batch(m.spinner.Tick, runQuickSQLCmd(m.runtimeMode, sel.db, q))
 		}
@@ -851,6 +853,10 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.focusPane == 0 && m.selected() != nil && m.busy == "" {
 			m.confirmMode = "reset"
 		}
+
+	case "a":
+		m.openActivityModal()
+		return m, nil
 	}
 
 	return m, nil

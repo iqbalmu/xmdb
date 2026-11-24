@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/iqbalmu/xmdb/internal/container"
+	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
 )
@@ -30,6 +31,7 @@ func RestoreDatabaseWithOptions(ctx context.Context, runtimeMode, name, backupFi
 		stdout = io.Discard
 	}
 	report := func(msg string) {
+		progress.Step(ctx, msg)
 		if opts.OnProgress != nil {
 			opts.OnProgress(msg)
 		}
@@ -84,16 +86,40 @@ func RestoreDatabaseWithOptions(ctx context.Context, runtimeMode, name, backupFi
 	}
 	defer f.Close()
 
+	var totalSize int64
+	if fi, err := f.Stat(); err == nil {
+		totalSize = fi.Size()
+	}
+
+	stepMsg := fmt.Sprintf("Restoring '%s'...", name)
+	progress.Step(ctx, stepMsg)
+	cr := progress.NewCountingReader(ctx, f, totalSize, stepMsg)
+	lw := progress.NewLineWriter(ctx)
+	execOut := stdout
+	if progress.FromContext(ctx) != nil {
+		if execOut == io.Discard {
+			execOut = lw
+		} else {
+			execOut = io.MultiWriter(stdout, lw)
+		}
+	}
+
 	var stderr string
 	if kvProv, ok := providers.AsKV(prov); ok {
-		if err := kvProv.RestoreKV(ctx, adminDBConfig(db), f); err != nil {
+		if err := kvProv.RestoreKV(ctx, adminDBConfig(db), cr); err != nil {
 			return "", 0, "", fmt.Errorf("restoring KV database: %w", err)
 		}
 	} else if snapProv, ok := providers.AsSnapshot(prov); ok {
 		cmd := snapProv.RestoreCommand(adminDBConfig(db))
-		res, execErr := dockerMgr.Exec(ctx, db.ContainerID, db.ContainerName, cmd, f, stdout)
+		res, execErr := dockerMgr.Exec(ctx, db.ContainerID, db.ContainerName, cmd, cr, execOut)
+		lw.Flush()
 		if execErr != nil {
 			return "", 0, "", fmt.Errorf("restoring database: %w", execErr)
+		}
+		if res != nil && res.Stderr != "" {
+			for _, line := range splitNonEmptyLines(res.Stderr) {
+				progress.Log(ctx, line)
+			}
 		}
 		if res.ExitCode != 0 {
 			return "", 0, "", fmt.Errorf("restore failed (exit %d):\n%s", res.ExitCode, res.Stderr)
@@ -103,10 +129,30 @@ func RestoreDatabaseWithOptions(ctx context.Context, runtimeMode, name, backupFi
 		return "", 0, "", fmt.Errorf("provider '%s' does not support restore", db.Provider)
 	}
 
-	fileInfo, _ := os.Stat(absPath)
-	var sizeBytes int64
-	if fileInfo != nil {
-		sizeBytes = fileInfo.Size()
+	progress.Done(ctx, fmt.Sprintf("Restored '%s' (%s)", name, progress.FormatBytes(totalSize)))
+	return absPath, totalSize, stderr, nil
+}
+
+func splitNonEmptyLines(s string) []string {
+	var out []string
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\n' {
+			line := s[start:i]
+			if len(line) > 0 && line[len(line)-1] == '\r' {
+				line = line[:len(line)-1]
+			}
+			if line != "" {
+				out = append(out, line)
+			}
+			start = i + 1
+		}
 	}
-	return absPath, sizeBytes, stderr, nil
+	if start < len(s) {
+		line := s[start:]
+		if line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
 }

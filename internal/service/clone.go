@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/iqbalmu/xmdb/internal/container"
+	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
 	"github.com/iqbalmu/xmdb/pkg/utils"
@@ -27,6 +28,7 @@ type CloneOptions struct {
 // the live source data or a saved snapshot into it.
 func CloneDatabase(ctx context.Context, runtimeMode string, stateMgr *state.Manager, opts CloneOptions, onProgress func(string)) (*state.Database, *providers.DBConfig, error) {
 	report := func(msg string) {
+		progress.Step(ctx, msg)
 		if onProgress != nil {
 			onProgress(msg)
 		}

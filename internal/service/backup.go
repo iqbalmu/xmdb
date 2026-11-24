@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/iqbalmu/xmdb/internal/container"
+	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
 )
@@ -62,9 +63,13 @@ func BackupDatabase(ctx context.Context, runtimeMode, name, outputPath string) (
 		return "", 0, "", fmt.Errorf("creating backup file: %w", err)
 	}
 
+	stepMsg := fmt.Sprintf("Backing up '%s'...", name)
+	progress.Step(ctx, stepMsg)
+	cw := progress.NewCountingWriter(ctx, dumpFile, stepMsg)
+
 	var stderr string
 	if kvProv, ok := providers.AsKV(prov); ok {
-		err = kvProv.DumpKV(ctx, adminDBConfig(db), dumpFile)
+		err = kvProv.DumpKV(ctx, adminDBConfig(db), cw)
 		dumpFile.Close()
 		if err != nil {
 			os.Remove(absPath)
@@ -72,7 +77,7 @@ func BackupDatabase(ctx context.Context, runtimeMode, name, outputPath string) (
 		}
 	} else if snapProv, ok := providers.AsSnapshot(prov); ok {
 		cmd := snapProv.BackupCommand(adminDBConfig(db))
-		res, execErr := dockerMgr.Exec(ctx, db.ContainerID, db.ContainerName, cmd, nil, dumpFile)
+		res, execErr := dockerMgr.Exec(ctx, db.ContainerID, db.ContainerName, cmd, nil, cw)
 		dumpFile.Close()
 		if execErr != nil {
 			os.Remove(absPath)
@@ -94,5 +99,6 @@ func BackupDatabase(ctx context.Context, runtimeMode, name, outputPath string) (
 	if fileInfo != nil {
 		sizeBytes = fileInfo.Size()
 	}
+	progress.Done(ctx, fmt.Sprintf("Backup saved (%s)", progress.FormatBytes(sizeBytes)))
 	return absPath, sizeBytes, stderr, nil
 }

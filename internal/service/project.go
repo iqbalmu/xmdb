@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/iqbalmu/xmdb/internal/container"
+	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/project"
 	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
@@ -46,6 +47,7 @@ type DownResult struct {
 // UpProject idempotently provisions and starts every database declared in manifestPath.
 func UpProject(ctx context.Context, runtimeMode, manifestPath string, opts UpOptions, onProgress func(string)) ([]UpResult, string, error) {
 	report := func(msg string) {
+		progress.Step(ctx, msg)
 		if onProgress != nil {
 			onProgress(msg)
 		}
@@ -223,6 +225,7 @@ func UpProject(ctx context.Context, runtimeMode, manifestPath string, opts UpOpt
 // DownProject stops (or removes when opts.Remove is true) all databases in manifestPath.
 func DownProject(ctx context.Context, runtimeMode, manifestPath string, opts DownOptions, onProgress func(string)) ([]DownResult, error) {
 	report := func(msg string) {
+		progress.Step(ctx, msg)
 		if onProgress != nil {
 			onProgress(msg)
 		}

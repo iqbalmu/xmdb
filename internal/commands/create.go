@@ -124,8 +124,15 @@ func runCreate(args []string) (bool, error) {
 	}
 
 	color.Cyan("\nCreating %s database '%s'...\n", provider, dbName)
-	dbState, dbConfig, seededCount, err := provisionAndSeedDatabase(context.Background(), stateMgr, opts, func(msg string) {
-		color.White(msg)
+	var (
+		dbState     *state.Database
+		dbConfig    *providers.DBConfig
+		seededCount int
+	)
+	err = runWithProgress(context.Background(), cliProgressOpts{Verbose: verboseMode}, func(pCtx context.Context) error {
+		var e error
+		dbState, dbConfig, seededCount, e = provisionAndSeedDatabase(pCtx, stateMgr, opts, nil)
+		return e
 	})
 	if err != nil {
 		return true, err

@@ -41,12 +41,18 @@ func runUp() error {
 	}
 
 	color.Cyan("\nBringing up project databases from %s...\n", manifestPath)
-	results, syncedPath, err := service.UpProject(context.Background(), runtimeMode, manifestPath, service.UpOptions{
-		Reseed:  upReseed,
-		SyncEnv: upSyncEnv,
-		EnvFile: upEnvFile,
-	}, func(msg string) {
-		color.White("  %s", msg)
+	var (
+		results    []service.UpResult
+		syncedPath string
+	)
+	err = runWithProgress(context.Background(), cliProgressOpts{Verbose: verboseMode}, func(pCtx context.Context) error {
+		var e error
+		results, syncedPath, e = service.UpProject(pCtx, runtimeMode, manifestPath, service.UpOptions{
+			Reseed:  upReseed,
+			SyncEnv: upSyncEnv,
+			EnvFile: upEnvFile,
+		}, nil)
+		return e
 	})
 	if err != nil {
 		return err

@@ -220,18 +220,20 @@ func removeDBCmd(runtimeMode string, entry dbEntry) tea.Cmd {
 	}
 }
 
-func resetDBCmd(runtimeMode string, entry dbEntry) tea.Cmd {
+func resetDBCmd(runtimeMode string, entry dbEntry, progressCh chan<- msgProgressEvent) tea.Cmd {
 	return func() tea.Msg {
-		if _, err := service.ResetDatabase(context.Background(), runtimeMode, entry.db.Name, nil); err != nil {
+		ctx := withProgressChan(context.Background(), progressCh)
+		if _, err := service.ResetDatabase(ctx, runtimeMode, entry.db.Name, nil); err != nil {
 			return msgActionDone{err: err}
 		}
 		return msgActionDone{toast: fmt.Sprintf("Reset '%s' complete", entry.db.Name)}
 	}
 }
 
-func backupDBCmd(runtimeMode, name, outPath string) tea.Cmd {
+func backupDBCmd(runtimeMode, name, outPath string, progressCh chan<- msgProgressEvent) tea.Cmd {
 	return func() tea.Msg {
-		absPath, sizeBytes, _, err := service.BackupDatabase(context.Background(), runtimeMode, name, outPath)
+		ctx := withProgressChan(context.Background(), progressCh)
+		absPath, sizeBytes, _, err := service.BackupDatabase(ctx, runtimeMode, name, outPath)
 		if err != nil {
 			return msgActionDone{err: err}
 		}
@@ -240,9 +242,10 @@ func backupDBCmd(runtimeMode, name, outPath string) tea.Cmd {
 	}
 }
 
-func restoreDBCmd(runtimeMode, name, filePath string) tea.Cmd {
+func restoreDBCmd(runtimeMode, name, filePath string, progressCh chan<- msgProgressEvent) tea.Cmd {
 	return func() tea.Msg {
-		absPath, _, _, err := service.RestoreDatabase(context.Background(), runtimeMode, name, filePath, io.Discard)
+		ctx := withProgressChan(context.Background(), progressCh)
+		absPath, _, _, err := service.RestoreDatabase(ctx, runtimeMode, name, filePath, io.Discard)
 		if err != nil {
 			return msgActionDone{err: err}
 		}
@@ -250,13 +253,14 @@ func restoreDBCmd(runtimeMode, name, filePath string) tea.Cmd {
 	}
 }
 
-func createDBCmd(runtimeMode string, opts service.CreateOptions) tea.Cmd {
+func createDBCmd(runtimeMode string, opts service.CreateOptions, progressCh chan<- msgProgressEvent) tea.Cmd {
 	return func() tea.Msg {
 		stateMgr, err := state.NewManager()
 		if err != nil {
 			return msgActionDone{err: err}
 		}
-		_, _, seededCount, err := service.ProvisionAndSeedDatabase(context.Background(), runtimeMode, stateMgr, opts, nil)
+		ctx := withProgressChan(context.Background(), progressCh)
+		_, _, seededCount, err := service.ProvisionAndSeedDatabase(ctx, runtimeMode, stateMgr, opts, nil)
 		if err != nil {
 			return msgActionDone{err: err}
 		}
@@ -267,13 +271,14 @@ func createDBCmd(runtimeMode string, opts service.CreateOptions) tea.Cmd {
 	}
 }
 
-func cloneDBCmd(runtimeMode string, opts service.CloneOptions) tea.Cmd {
+func cloneDBCmd(runtimeMode string, opts service.CloneOptions, progressCh chan<- msgProgressEvent) tea.Cmd {
 	return func() tea.Msg {
 		stateMgr, err := state.NewManager()
 		if err != nil {
 			return msgActionDone{err: err}
 		}
-		target, _, err := service.CloneDatabase(context.Background(), runtimeMode, stateMgr, opts, nil)
+		ctx := withProgressChan(context.Background(), progressCh)
+		target, _, err := service.CloneDatabase(ctx, runtimeMode, stateMgr, opts, nil)
 		if err != nil {
 			return msgActionDone{err: err}
 		}

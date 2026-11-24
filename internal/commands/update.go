@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/fatih/color"
+	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/spf13/cobra"
 )
 
@@ -109,7 +111,7 @@ func findChecksum(checksums, archive string) (string, error) {
 	return "", fmt.Errorf("no checksum found for %s", archive)
 }
 
-func download(client *http.Client, url, dest string) error {
+func download(ctx context.Context, client *http.Client, url, dest, label string) error {
 	resp, err := client.Get(url)
 	if err != nil {
 		return err
@@ -124,7 +126,12 @@ func download(client *http.Client, url, dest string) error {
 		return err
 	}
 	defer f.Close()
-	_, err = io.Copy(f, resp.Body)
+
+	var reader io.Reader = resp.Body
+	if progress.FromContext(ctx) != nil && label != "" {
+		reader = progress.NewCountingReader(ctx, resp.Body, resp.ContentLength, label)
+	}
+	_, err = io.Copy(f, reader)
 	return err
 }
 
@@ -246,30 +253,39 @@ func runUpdate() error {
 	defer os.RemoveAll(tmpDir)
 
 	archivePath := filepath.Join(tmpDir, archive)
-	color.White("==> Downloading %s…", archive)
-	if err := download(client, downloadBase+"/"+archive, archivePath); err != nil {
-		return fmt.Errorf("downloading: %w", err)
-	}
-
-	color.White("==> Verifying checksum…")
 	checksumsPath := filepath.Join(tmpDir, "checksums.txt")
-	if err := download(client, downloadBase+"/checksums.txt", checksumsPath); err != nil {
-		return fmt.Errorf("downloading checksums: %w", err)
-	}
-	checksums, err := os.ReadFile(checksumsPath)
-	if err != nil {
-		return fmt.Errorf("reading checksums: %w", err)
-	}
-	want, err := findChecksum(string(checksums), archive)
+	err = runWithProgress(context.Background(), cliProgressOpts{Verbose: verboseMode}, func(pCtx context.Context) error {
+		dlMsg := fmt.Sprintf("Downloading %s...", archive)
+		progress.Step(pCtx, dlMsg)
+		if err := download(pCtx, client, downloadBase+"/"+archive, archivePath, dlMsg); err != nil {
+			return fmt.Errorf("downloading: %w", err)
+		}
+		progress.Done(pCtx, fmt.Sprintf("Downloaded %s", archive))
+
+		progress.Step(pCtx, "Verifying checksum...")
+		if err := download(pCtx, client, downloadBase+"/checksums.txt", checksumsPath, ""); err != nil {
+			return fmt.Errorf("downloading checksums: %w", err)
+		}
+		checksums, err := os.ReadFile(checksumsPath)
+		if err != nil {
+			return fmt.Errorf("reading checksums: %w", err)
+		}
+		want, err := findChecksum(string(checksums), archive)
+		if err != nil {
+			return err
+		}
+		got, err := sha256File(archivePath)
+		if err != nil {
+			return fmt.Errorf("hashing the download: %w", err)
+		}
+		if got != want {
+			return fmt.Errorf("checksum mismatch (want %s, got %s), aborting", want, got)
+		}
+		progress.Done(pCtx, "Checksum verified")
+		return nil
+	})
 	if err != nil {
 		return err
-	}
-	got, err := sha256File(archivePath)
-	if err != nil {
-		return fmt.Errorf("hashing the download: %w", err)
-	}
-	if got != want {
-		return fmt.Errorf("checksum mismatch (want %s, got %s), aborting", want, got)
 	}
 
 	binaryPath := filepath.Join(tmpDir, member)

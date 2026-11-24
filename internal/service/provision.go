@@ -13,6 +13,7 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/iqbalmu/xmdb/internal/container"
+	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
 )
@@ -46,6 +47,7 @@ type CreateOptions struct {
 // writing to stdout; progress updates are delivered via onProgress if non-nil.
 func ProvisionDatabase(ctx context.Context, runtimeMode string, stateMgr *state.Manager, opts CreateOptions, onProgress func(string)) (*state.Database, *providers.DBConfig, error) {
 	report := func(msg string) {
+		progress.Step(ctx, msg)
 		if onProgress != nil {
 			onProgress(msg)
 		}
@@ -84,6 +86,7 @@ func ProvisionDatabase(ctx context.Context, runtimeMode string, stateMgr *state.
 	if err := dockerMgr.PullImage(ctx, imageName); err != nil {
 		return nil, nil, fmt.Errorf("pulling image: %w", err)
 	}
+	progress.Done(ctx, fmt.Sprintf("Pulled image %s", imageName))
 
 	containerName := fmt.Sprintf("xmdb_%s", opts.Name)
 	volumeName := ""
@@ -251,8 +254,10 @@ func RollbackProvisionedDatabase(ctx context.Context, runtimeMode string, stateM
 func WaitForDatabase(ctx context.Context, dockerMgr *container.DockerManager, containerID, containerName string, prov providers.Provider, cfg *providers.DBConfig, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	var lastErr error
+	attempt := 0
 
 	for {
+		attempt++
 		if status, err := dockerMgr.ContainerStatus(ctx, containerID, containerName); err == nil && status == "exited" {
 			logs, tailErr := dockerMgr.TailLogs(ctx, containerID, containerName, 20)
 			if tailErr != nil || logs == "" {
@@ -265,7 +270,12 @@ func WaitForDatabase(ctx context.Context, dockerMgr *container.DockerManager, co
 		lastErr = prov.Ping(attemptCtx, cfg)
 		cancel()
 		if lastErr == nil {
+			progress.Done(ctx, "Database is ready")
 			return nil
+		}
+
+		if attempt > 1 && attempt%2 == 0 {
+			progress.Update(ctx, "Waiting for database to accept connections...", fmt.Sprintf("attempt %d", attempt), 0, false, 0, 0)
 		}
 
 		if time.Now().After(deadline) {

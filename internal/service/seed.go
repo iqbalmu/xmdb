@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/iqbalmu/xmdb/internal/progress"
 )
 
 // CollectSeedFiles resolves seedPath to an ordered list of SQL files.
@@ -65,12 +67,17 @@ func SeedDatabase(ctx context.Context, runtimeMode, dbName, seedPath string, onP
 	}
 
 	for i, file := range files {
+		msg := fmt.Sprintf("Seeding (%d/%d) %s...", i+1, len(files), filepath.Base(file))
+		progress.Step(ctx, msg)
+		pct := float64(i) * 100 / float64(len(files))
+		progress.Update(ctx, msg, fmt.Sprintf("%d/%d files", i+1, len(files)), pct, true, int64(i), int64(len(files)))
 		if onProgress != nil {
-			onProgress(fmt.Sprintf("Seeding (%d/%d) %s...", i+1, len(files), filepath.Base(file)))
+			onProgress(msg)
 		}
 		if _, _, _, err := RestoreDatabaseWithOptions(ctx, runtimeMode, dbName, file, RestoreOptions{NoSnapshot: true}, io.Discard); err != nil {
 			return i, fmt.Errorf("seeding %s: %w", filepath.Base(file), err)
 		}
+		progress.Done(ctx, fmt.Sprintf("Seeded %s (%d/%d)", filepath.Base(file), i+1, len(files)))
 	}
 
 	return len(files), nil

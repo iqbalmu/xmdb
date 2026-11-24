@@ -32,6 +32,7 @@ const (
 	modalSaveQuery
 	modalSnippets
 	modalPalette
+	modalActivityLog
 )
 
 type exportModalState struct {
@@ -300,6 +301,9 @@ func renderRestoreModal(dbName string, st restoreModalState, width int) string {
 }
 
 func (m dashboardModel) updateModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.modal == modalActivityLog {
+		return handleActivityLogKey(m, msg)
+	}
 	if m.modal >= modalSnapshots {
 		return m.updatePowerModalKey(msg)
 	}
@@ -322,8 +326,8 @@ func (m dashboardModel) updateModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if sel == nil || outPath == "" {
 				return m, m.setToast("Backup path cannot be empty", true)
 			}
-			m.busy = fmt.Sprintf("Backing up '%s'...", sel.db.Name)
-			return m, tea.Batch(m.spinner.Tick, backupDBCmd(m.runtimeMode, sel.db.Name, outPath))
+			m.startBusy(fmt.Sprintf("Backing up '%s'...", sel.db.Name))
+			return m, tea.Batch(m.spinner.Tick, backupDBCmd(m.runtimeMode, sel.db.Name, outPath, m.progressCh))
 		}
 		var cmd tea.Cmd
 		m.backupInput, cmd = m.backupInput.Update(msg)
@@ -337,8 +341,8 @@ func (m dashboardModel) updateModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				sel := m.selected()
 				m.modal = modalNone
 				if sel != nil {
-					m.busy = fmt.Sprintf("Restoring '%s'...", sel.db.Name)
-					return m, tea.Batch(m.spinner.Tick, restoreDBCmd(m.runtimeMode, sel.db.Name, path))
+					m.startBusy(fmt.Sprintf("Restoring '%s'...", sel.db.Name))
+					return m, tea.Batch(m.spinner.Tick, restoreDBCmd(m.runtimeMode, sel.db.Name, path, m.progressCh))
 				}
 				return m, nil
 			}
@@ -432,8 +436,8 @@ func (m dashboardModel) updateModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.modal = modalNone
 			m.createWizard = nil
-			m.busy = fmt.Sprintf("Creating '%s' (%s)...", opts.Name, opts.Provider)
-			return m, tea.Batch(m.spinner.Tick, createDBCmd(m.runtimeMode, opts))
+			m.startBusy(fmt.Sprintf("Creating '%s' (%s)...", opts.Name, opts.Provider))
+			return m, tea.Batch(m.spinner.Tick, createDBCmd(m.runtimeMode, opts, m.progressCh))
 		}
 		return m, cmd
 
@@ -459,12 +463,12 @@ func (m dashboardModel) updateModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.modal = modalNone
-			m.busy = fmt.Sprintf("Cloning '%s' -> '%s'...", sel.db.Name, targetName)
+			m.startBusy(fmt.Sprintf("Cloning '%s' -> '%s'...", sel.db.Name, targetName))
 			return m, tea.Batch(m.spinner.Tick, cloneDBCmd(m.runtimeMode, service.CloneOptions{
 				SourceName: sel.db.Name,
 				TargetName: targetName,
 				WithVolume: true,
-			}))
+			}, m.progressCh))
 		}
 		var cmd tea.Cmd
 		m.cloneState.input, cmd = m.cloneState.input.Update(msg)
@@ -493,6 +497,9 @@ func (m dashboardModel) updateModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.exportState.input, cmd = m.exportState.input.Update(msg)
 		m.exportState.errMsg = ""
 		return m, cmd
+
+	case modalActivityLog:
+		return handleActivityLogKey(m, msg)
 	}
 	return m, nil
 }

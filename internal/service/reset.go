@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/iqbalmu/xmdb/internal/container"
+	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
 )
@@ -24,6 +25,7 @@ func ResetDatabase(ctx context.Context, runtimeMode, name string, onProgress fun
 // ResetDatabaseWithOptions wipes and recreates the named database container and volume.
 func ResetDatabaseWithOptions(ctx context.Context, runtimeMode, name string, opts ResetOptions, onProgress func(string)) (*state.Database, error) {
 	report := func(msg string) {
+		progress.Step(ctx, msg)
 		if onProgress != nil {
 			onProgress(msg)
 		}

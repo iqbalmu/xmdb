@@ -56,6 +56,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 						sel := m.selected()
 						if sel != nil && sel.running {
 							m.selectedTable = hit
+							m.tableDetailLoading = true
 							m.busy = fmt.Sprintf("Inspecting '%s'...", hit)
 							return m, tea.Batch(m.spinner.Tick, loadTableDetailCmd(m.runtimeMode, sel.db, hit))
 						}
@@ -76,7 +77,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				m.cursor--
 				m.ensureLeftVisible()
 				m.resetRightSubstate()
-				return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+				return m, m.startLoadDetail()
 			}
 			return m, nil
 		}
@@ -92,7 +93,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				m.cursor++
 				m.ensureLeftVisible()
 				m.resetRightSubstate()
-				return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+				return m, m.startLoadDetail()
 			}
 			return m, nil
 		}
@@ -124,7 +125,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				m.cursor = idx
 				m.ensureLeftVisible()
 				m.resetRightSubstate()
-				return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+				return m, m.startLoadDetail()
 			}
 			return m, nil
 		}
@@ -143,7 +144,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				tabIdx := relX / 13
 				if tabIdx >= 0 && tabIdx < tabCount {
 					m.activeTab = tabIdx
-					return m, loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)
+					return m, m.startLoadDetail()
 				}
 			}
 			return m, nil

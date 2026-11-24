@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/iqbalmu/xmdb/internal/container"
+	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
 	"github.com/iqbalmu/xmdb/pkg/utils"
@@ -429,6 +430,7 @@ func CreateAutoSnapshot(ctx context.Context, runtimeMode, dbName, reason string)
 // RestoreSnapshot rolls dbName back to the referenced snapshot.
 func RestoreSnapshot(ctx context.Context, runtimeMode, dbName, ref string, opts SnapshotRestoreOptions, onProgress func(string)) (*SnapshotMeta, error) {
 	report := func(msg string) {
+		progress.Step(ctx, msg)
 		if onProgress != nil {
 			onProgress(msg)
 		}

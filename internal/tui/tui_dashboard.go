@@ -197,13 +197,22 @@ type dashboardModel struct {
 	saveQueryState  saveQueryModalState
 	snippetsState   snippetsModalState
 	paletteState    paletteModalState
+	activity        activityLogState
 
 	// Status & feedback
-	spinner    spinner.Model
-	busy       string
-	toast      string
-	toastIsErr bool
-	toastSeq   int
+	spinner            spinner.Model
+	busy               string
+	busyDetail         string
+	busyPct            float64
+	busyHasPct         bool
+	busyStartedAt      time.Time
+	detailLoading      bool
+	tableDetailLoading bool
+	queryLoading       bool
+	progressCh         chan msgProgressEvent
+	toast              string
+	toastIsErr         bool
+	toastSeq           int
 }
 
 func newDashboardModel() dashboardModel {
@@ -263,6 +272,9 @@ func newDashboardModel() dashboardModel {
 		logFollow:           true,
 		spinner:             sp,
 		busy:                "Loading databases...",
+		busyStartedAt:       time.Now(),
+		progressCh:          make(chan msgProgressEvent, 128),
+		activity:            newActivityLogState(),
 	}
 }
 
@@ -270,8 +282,25 @@ func (m dashboardModel) Init() tea.Cmd {
 	return tea.Batch(
 		m.spinner.Tick,
 		loadDatabasesCmd(m.runtimeMode),
+		waitForProgressCmd(m.progressCh),
 		tickCmd(),
 	)
+}
+
+func (m *dashboardModel) startLoadDetail() tea.Cmd {
+	sel := m.selected()
+	if sel == nil || (m.activeTab != 1 && m.activeTab != 2) {
+		m.detailLoading = false
+		return nil
+	}
+	m.detailLoading = true
+	m.detailLogs = ""
+	m.detailTables = nil
+	m.tableSchema = nil
+	m.kvKeys = nil
+	m.docCollections = nil
+	m.detailErr = nil
+	return tea.Batch(m.spinner.Tick, loadDetailCmd(m.runtimeMode, sel, m.activeTab))
 }
 
 func tickCmd() tea.Cmd {
@@ -477,12 +506,16 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case spinner.TickMsg:
-		if m.busy != "" {
+		if m.busy != "" || m.detailLoading || m.tableDetailLoading || m.queryLoading {
 			var cmd tea.Cmd
 			m.spinner, cmd = m.spinner.Update(msg)
 			return m, cmd
 		}
 		return m, nil
+
+	case msgProgressEvent:
+		m.handleProgressEvent(msg.ev)
+		return m, tea.Batch(m.spinner.Tick, waitForProgressCmd(m.progressCh))
 
 	case msgClearToast:
 		if msg.seq == m.toastSeq {
@@ -494,7 +527,7 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(loadDatabasesCmd(m.runtimeMode), tickCmd())
 
 	case msgDatabasesLoaded:
-		m.busy = ""
+		m.clearBusy()
 		m.dockerErr = msg.dockerErr
 		m.entries = msg.entries
 		m.applyFilter()
@@ -539,6 +572,7 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case msgDetailLoaded:
 		if sel := m.selected(); sel != nil && sel.db.Name == msg.name && m.activeTab == msg.tab {
+			m.detailLoading = false
 			m.detailLogs = msg.logs
 			m.detailTables = msg.tables
 			m.tableSchema = msg.tableSchema
@@ -558,7 +592,8 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case msgTableDetailLoaded:
-		m.busy = ""
+		m.clearBusy()
+		m.tableDetailLoading = false
 		if sel := m.selected(); sel != nil && sel.db.Name == msg.dbName {
 			if msg.err != nil {
 				return m, m.setToast(msg.err.Error(), true)
@@ -572,7 +607,8 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case msgQueryResult:
-		m.busy = ""
+		m.clearBusy()
+		m.queryLoading = false
 		if sel := m.selected(); sel != nil && sel.db.Name == msg.dbName {
 			m.queryErr = msg.err
 			m.queryResult = msg.result
@@ -582,11 +618,16 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case msgActionDone:
-		m.busy = ""
+		m.clearBusy()
 		var toastCmd tea.Cmd
 		if msg.err != nil {
+			m.appendActivity(activityEntry{kind: "error", text: msg.err.Error()})
+			if len(m.activity.entries) > 1 {
+				m.openActivityModal()
+			}
 			toastCmd = m.setToast(msg.err.Error(), true)
 		} else if msg.toast != "" {
+			m.appendActivity(activityEntry{kind: "done", text: msg.toast})
 			toastCmd = m.setToast(msg.toast, false)
 		}
 		return m, tea.Batch(toastCmd, loadDatabasesCmd(m.runtimeMode))

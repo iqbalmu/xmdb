@@ -174,10 +174,13 @@ func runSnapshotRestore(dbName, ref string) error {
 	}
 
 	color.Cyan("\nRolling back '%s' to snapshot '%s'...\n", dbName, ref)
-	meta, err := service.RestoreSnapshot(context.Background(), runtimeMode, dbName, ref, service.SnapshotRestoreOptions{
-		NoAutoSnapshot: snapNoSnapshot,
-	}, func(msg string) {
-		color.White("  %s", msg)
+	var meta *service.SnapshotMeta
+	err := runWithProgress(context.Background(), cliProgressOpts{Verbose: verboseMode}, func(pCtx context.Context) error {
+		var e error
+		meta, e = service.RestoreSnapshot(pCtx, runtimeMode, dbName, ref, service.SnapshotRestoreOptions{
+			NoAutoSnapshot: snapNoSnapshot,
+		}, nil)
+		return e
 	})
 	if err != nil {
 		return err

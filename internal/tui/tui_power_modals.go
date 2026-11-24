@@ -212,9 +212,10 @@ func createSnapshotCmd(runtimeMode, dbName, snapName string) tea.Cmd {
 	}
 }
 
-func restoreSnapshotCmd(runtimeMode, dbName, ref string) tea.Cmd {
+func restoreSnapshotCmd(runtimeMode, dbName, ref string, progressCh chan<- msgProgressEvent) tea.Cmd {
 	return func() tea.Msg {
-		meta, err := service.RestoreSnapshot(context.Background(), runtimeMode, dbName, ref, service.SnapshotRestoreOptions{}, nil)
+		ctx := withProgressChan(context.Background(), progressCh)
+		meta, err := service.RestoreSnapshot(ctx, runtimeMode, dbName, ref, service.SnapshotRestoreOptions{}, nil)
 		if err != nil {
 			return msgActionDone{err: err}
 		}
@@ -515,8 +516,8 @@ func (m dashboardModel) updatePowerModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 			st.selectedSnap = nil
 			if strings.ToLower(msg.String()) == "y" && snap != nil {
 				m.modal = modalNone
-				m.busy = fmt.Sprintf("Rolling back '%s' to '%s'...", st.dbName, snap.Name)
-				return m, tea.Batch(m.spinner.Tick, restoreSnapshotCmd(m.runtimeMode, st.dbName, snap.ID))
+				m.startBusy(fmt.Sprintf("Rolling back '%s' to '%s'...", st.dbName, snap.Name))
+				return m, tea.Batch(m.spinner.Tick, restoreSnapshotCmd(m.runtimeMode, st.dbName, snap.ID, m.progressCh))
 			}
 			return m, nil
 		}
@@ -563,13 +564,13 @@ func (m dashboardModel) updatePowerModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 				}
 				snap := st.selectedSnap
 				m.modal = modalNone
-				m.busy = fmt.Sprintf("Cloning '%s' from snapshot '%s'...", val, snap.Name)
+				m.startBusy(fmt.Sprintf("Cloning '%s' from snapshot '%s'...", val, snap.Name))
 				return m, tea.Batch(m.spinner.Tick, cloneDBCmd(m.runtimeMode, service.CloneOptions{
 					SourceName:   st.dbName,
 					TargetName:   val,
 					WithVolume:   true,
 					FromSnapshot: snap.ID,
-				}))
+				}, m.progressCh))
 			}
 			var cmd tea.Cmd
 			st.input, cmd = st.input.Update(msg)

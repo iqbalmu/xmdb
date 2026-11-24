@@ -61,8 +61,14 @@ func runClone(cmd *cobra.Command, sourceName, targetName string) error {
 	}
 
 	color.Cyan("\nCloning database '%s' -> '%s'...\n", sourceName, targetName)
-	dbState, dbConfig, err := cloneDatabase(context.Background(), stateMgr, opts, func(msg string) {
-		color.White(msg)
+	var (
+		dbState  *state.Database
+		dbConfig *providers.DBConfig
+	)
+	err = runWithProgress(context.Background(), cliProgressOpts{Verbose: verboseMode}, func(pCtx context.Context) error {
+		var e error
+		dbState, dbConfig, e = cloneDatabase(pCtx, stateMgr, opts, nil)
+		return e
 	})
 	if err != nil {
 		return err

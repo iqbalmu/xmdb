@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/service"
 )
@@ -320,6 +321,8 @@ func (m dashboardModel) View() string {
 		return renderOverlay(base, renderSnippetsModal(m.snippetsState, m.width), m.width, m.height)
 	case modalPalette:
 		return renderOverlay(base, renderPaletteModal(m.paletteState, m.width), m.width, m.height)
+	case modalActivityLog:
+		return renderOverlay(base, renderActivityLogModal(m), m.width, m.height)
 	}
 	return base
 }
@@ -517,11 +520,18 @@ func (m dashboardModel) renderLogsTab() string {
 		status = fmt.Sprintf("search: %q (%d matches, n/N: jump, Esc: clear)", m.logSearchQuery, len(m.logMatchLines))
 	}
 	b.WriteString(styleMutedText.Render(status) + "\n")
+	if m.detailLoading {
+		b.WriteString(lipgloss.NewStyle().Foreground(colorWarning).Render(m.spinner.View() + " Loading logs..."))
+		return b.String()
+	}
 	b.WriteString(m.logsVP.View())
 	return b.String()
 }
 
 func (m dashboardModel) renderTablesTab() string {
+	if m.detailLoading {
+		return lipgloss.NewStyle().Foreground(colorWarning).Render(m.spinner.View() + " Loading tables & schema...")
+	}
 	if m.detailErr != nil {
 		return styleMutedText.Render(m.detailErr.Error())
 	}
@@ -538,8 +548,8 @@ func (m dashboardModel) renderTablesTab() string {
 			if m.explorerFiltering {
 				b.WriteString("Filter: " + m.explorerFilterInput.View() + "\n")
 			}
-			if m.tableDetail == nil {
-				b.WriteString(styleMutedText.Render("Loading details..."))
+			if m.tableDetailLoading || m.tableDetail == nil {
+				b.WriteString(lipgloss.NewStyle().Foreground(colorWarning).Render(m.spinner.View() + " Loading details..."))
 			} else {
 				b.WriteString(m.tableDetailVP.View())
 			}
@@ -578,8 +588,8 @@ func (m dashboardModel) renderTablesTab() string {
 		if m.explorerFiltering {
 			b.WriteString("WHERE: " + m.explorerFilterInput.View() + "\n")
 		}
-		if m.tableDetail == nil {
-			b.WriteString(styleMutedText.Render("Loading table details..."))
+		if m.tableDetailLoading || m.tableDetail == nil {
+			b.WriteString(lipgloss.NewStyle().Foreground(colorWarning).Render(m.spinner.View() + " Loading table details..."))
 		} else {
 			b.WriteString(m.tableDetailVP.View())
 		}
@@ -653,12 +663,36 @@ func (m dashboardModel) renderQueryTab() string {
 		b.WriteString(m.queryInput.View() + "\n")
 	}
 	b.WriteString(styleMutedText.Render(hint) + "\n\n")
-	if m.queryResult == nil && m.queryErr == nil {
+	if m.queryLoading {
+		b.WriteString(lipgloss.NewStyle().Foreground(colorWarning).Render(m.spinner.View() + " Executing query..."))
+	} else if m.queryResult == nil && m.queryErr == nil {
 		b.WriteString(styleMutedText.Render("Results will appear here."))
 	} else {
 		b.WriteString(m.queryVP.View())
 	}
 	return b.String()
+}
+
+func (m dashboardModel) renderBusySummary() string {
+	var parts []string
+	parts = append(parts, m.busy)
+	if m.busyHasPct {
+		parts = append(parts, fmt.Sprintf("%s %.0f%%", progress.RenderBar(m.busyPct, 12), m.busyPct))
+	}
+	if m.busyDetail != "" {
+		parts = append(parts, "("+m.busyDetail+")")
+	}
+	if !m.busyStartedAt.IsZero() {
+		if elapsed := time.Since(m.busyStartedAt); elapsed >= 2*time.Second {
+			if elapsed < time.Minute {
+				parts = append(parts, fmt.Sprintf("%.0fs", elapsed.Seconds()))
+			} else {
+				parts = append(parts, fmt.Sprintf("%dm%02ds", int(elapsed.Minutes()), int(elapsed.Seconds())%60))
+			}
+		}
+	}
+	parts = append(parts, "[a: log]")
+	return strings.Join(parts, " ")
 }
 
 func (m dashboardModel) renderFooter() string {
@@ -672,7 +706,7 @@ func (m dashboardModel) renderFooter() string {
 
 	var statusLine string
 	if m.busy != "" {
-		statusLine = lipgloss.NewStyle().Foreground(colorWarning).Render("  " + m.spinner.View() + " " + m.busy)
+		statusLine = lipgloss.NewStyle().Foreground(colorWarning).Render("  " + m.spinner.View() + " " + m.renderBusySummary())
 	} else if m.toast != "" {
 		if m.toastIsErr {
 			statusLine = styleToastErr.Render("  ✗ " + m.toast)

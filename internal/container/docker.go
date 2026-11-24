@@ -1,8 +1,10 @@
 package container
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +20,7 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
+	"github.com/iqbalmu/xmdb/internal/progress"
 	"golang.org/x/term"
 )
 
@@ -106,6 +109,24 @@ func NewDockerManager(runtime string) (*DockerManager, error) {
 	)
 }
 
+type dockerPullEvent struct {
+	Status         string `json:"status"`
+	ID             string `json:"id"`
+	Progress       string `json:"progress"`
+	Error          string `json:"error"`
+	ProgressDetail struct {
+		Current int64 `json:"current"`
+		Total   int64 `json:"total"`
+	} `json:"progressDetail"`
+}
+
+type pullLayerState struct {
+	status  string
+	current int64
+	total   int64
+	done    bool
+}
+
 func (d *DockerManager) PullImage(ctx context.Context, imageName string) error {
 	reader, err := d.client.ImagePull(ctx, imageName, image.PullOptions{})
 	if err != nil {
@@ -113,9 +134,106 @@ func (d *DockerManager) PullImage(ctx context.Context, imageName string) error {
 	}
 	defer reader.Close()
 
-	// Read the output so the pull completes before returning.
-	_, err = io.Copy(io.Discard, reader)
-	return err
+	if progress.FromContext(ctx) == nil {
+		_, err = io.Copy(io.Discard, reader)
+		return err
+	}
+
+	layers := make(map[string]*pullLayerState)
+	scanner := bufio.NewScanner(reader)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	lastEmit := time.Time{}
+	msg := fmt.Sprintf("Pulling image %s...", imageName)
+
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var ev dockerPullEvent
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			continue
+		}
+		if ev.Error != "" {
+			return fmt.Errorf("%s", ev.Error)
+		}
+
+		if ev.ID != "" {
+			st, ok := layers[ev.ID]
+			if !ok {
+				st = &pullLayerState{}
+				layers[ev.ID] = st
+			}
+			prevStatus := st.status
+			st.status = ev.Status
+			if ev.ProgressDetail.Total > 0 {
+				st.total = ev.ProgressDetail.Total
+				st.current = ev.ProgressDetail.Current
+			}
+			if ev.Status == "Pull complete" || ev.Status == "Already exists" || ev.Status == "Download complete" {
+				st.done = true
+				if st.total > 0 {
+					st.current = st.total
+				}
+			}
+
+			// Log layer state transitions and throttled layer byte updates.
+			if prevStatus != ev.Status {
+				if ev.ProgressDetail.Total > 0 {
+					progress.Log(ctx, fmt.Sprintf("[%s] %s (%s / %s)", ev.ID, ev.Status, progress.FormatBytes(ev.ProgressDetail.Current), progress.FormatBytes(ev.ProgressDetail.Total)))
+				} else {
+					progress.Log(ctx, fmt.Sprintf("[%s] %s", ev.ID, ev.Status))
+				}
+			} else if ev.ProgressDetail.Total > 0 && time.Since(lastEmit) >= 250*time.Millisecond {
+				progress.Log(ctx, fmt.Sprintf("[%s] %s %s / %s", ev.ID, ev.Status, progress.FormatBytes(ev.ProgressDetail.Current), progress.FormatBytes(ev.ProgressDetail.Total)))
+			}
+		} else if ev.Status != "" {
+			progress.Log(ctx, ev.Status)
+		}
+
+		if time.Since(lastEmit) >= 100*time.Millisecond {
+			lastEmit = time.Now()
+			emitPullAggregate(ctx, msg, layers)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	emitPullAggregate(ctx, msg, layers)
+	return nil
+}
+
+func emitPullAggregate(ctx context.Context, msg string, layers map[string]*pullLayerState) {
+	if len(layers) == 0 {
+		return
+	}
+	var curBytes, totBytes int64
+	var doneLayers, totalLayers int
+	for _, st := range layers {
+		totalLayers++
+		if st.done {
+			doneLayers++
+		}
+		if st.total > 0 {
+			totBytes += st.total
+			if st.current > st.total {
+				curBytes += st.total
+			} else {
+				curBytes += st.current
+			}
+		}
+	}
+	if totBytes > 0 {
+		pct := float64(curBytes) * 100 / float64(totBytes)
+		detail := fmt.Sprintf("%s / %s (%d/%d layers)", progress.FormatBytes(curBytes), progress.FormatBytes(totBytes), doneLayers, totalLayers)
+		progress.Update(ctx, msg, detail, pct, true, curBytes, totBytes)
+		return
+	}
+	if totalLayers > 0 {
+		pct := float64(doneLayers) * 100 / float64(totalLayers)
+		detail := fmt.Sprintf("%d/%d layers", doneLayers, totalLayers)
+		progress.Update(ctx, msg, detail, pct, true, int64(doneLayers), int64(totalLayers))
+	}
 }
 
 func (d *DockerManager) CreateContainer(ctx context.Context, config *ContainerConfig) (string, error) {

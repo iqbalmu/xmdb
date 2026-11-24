@@ -12,6 +12,7 @@ import (
 var (
 	Version     = "1.0.0"
 	runtimeMode string
+	verboseMode bool
 )
 
 var rootCmd = &cobra.Command{
@@ -32,6 +33,7 @@ func Execute() error {
 
 func init() {
 	rootCmd.PersistentFlags().StringVar(&runtimeMode, "runtime", "auto", "Container daemon to connect to (auto, docker, podman)")
+	rootCmd.PersistentFlags().BoolVarP(&verboseMode, "verbose", "v", false, "Show detailed progress logs (Docker layers, restore/seed output)")
 	rootCmd.AddCommand(versionCmd)
 	rootCmd.AddCommand(statusCmd)
 	rootCmd.AddCommand(configCmd)

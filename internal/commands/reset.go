@@ -55,10 +55,13 @@ func runReset(name string) error {
 	}
 
 	color.Cyan("\nResetting database '%s'...\n", name)
-	dbState, err := service.ResetDatabaseWithOptions(context.Background(), runtimeMode, name, service.ResetOptions{
-		NoSnapshot: resetNoSnapshot,
-	}, func(msg string) {
-		color.White("  %s", msg)
+	var dbState *state.Database
+	err = runWithProgress(context.Background(), cliProgressOpts{Verbose: verboseMode}, func(pCtx context.Context) error {
+		var e error
+		dbState, e = service.ResetDatabaseWithOptions(pCtx, runtimeMode, name, service.ResetOptions{
+			NoSnapshot: resetNoSnapshot,
+		}, nil)
+		return e
 	})
 	if err != nil {
 		return err
