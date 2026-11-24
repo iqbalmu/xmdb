@@ -13,10 +13,26 @@ import (
 	"github.com/iqbalmu/xmdb/internal/service"
 )
 
+func styleLogLine(line string) string {
+	upper := strings.ToUpper(line)
+	switch {
+	case strings.Contains(upper, "FATAL") || strings.Contains(upper, "PANIC") || strings.Contains(upper, "ERROR"):
+		return styleLogError.Render(line)
+	case strings.Contains(upper, "WARN"):
+		return styleLogWarn.Render(line)
+	default:
+		return line
+	}
+}
+
 func (m *dashboardModel) renderTableOverviewToVP() {
 	kind := m.selectedEngineKind()
 	if len(m.detailTables) == 0 {
 		m.erdLayout = nil
+		if sel := m.selected(); sel != nil && !sel.running {
+			m.tableOverviewVP.SetContent(styleMutedText.Render("Database is stopped. Press 's' in Sidebar to start it."))
+			return
+		}
 		switch kind {
 		case providers.EngineKV:
 			m.tableOverviewVP.SetContent(styleMutedText.Render("(no keys found)"))
@@ -117,7 +133,6 @@ func (m *dashboardModel) renderTableOverviewToVP() {
 	}
 	content, cursorLine := formatTableOverviewList(vis, m.tableSchema, m.tableCursor, focused, m.tableShowFields, w)
 	m.tableOverviewVP.SetContent(content)
-	// Keep selected table/card visible within viewport.
 	if m.tableOverviewVP.Height > 0 {
 		if cursorLine < m.tableOverviewVP.YOffset {
 			m.tableOverviewVP.SetYOffset(cursorLine)
@@ -141,7 +156,7 @@ func (m *dashboardModel) renderTableDetailToVP() {
 				title += "  •  filter: " + m.tableDetail.filter
 			}
 		}
-		content := lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render(title) + "\n\n" + m.tableDetail.rawText
+		content := styleSectionTitle.Render(title) + "\n\n" + m.tableDetail.rawText
 		m.tableDetailVP.SetContent(content)
 		m.tableDetailVP.GotoTop()
 		return
@@ -152,7 +167,7 @@ func (m *dashboardModel) renderTableDetailToVP() {
 	if m.tableViewDiagram {
 		b.WriteString(formatTableDetailDiagram(m.tableDetail, m.tableSchema, m.tableShowFields, w))
 	} else {
-		b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render("Schema: "+m.tableDetail.tableName) + "\n")
+		b.WriteString(styleSectionTitle.Render("Schema: "+m.tableDetail.tableName) + "\n")
 		if m.tableShowFields {
 			b.WriteString(formatCompactTable(m.tableDetail.schemaCols, m.tableDetail.schemaRows, w))
 		} else {
@@ -173,11 +188,10 @@ func (m *dashboardModel) renderTableDetailToVP() {
 	if m.tableDetail.filter != "" {
 		previewTitle += fmt.Sprintf("  •  WHERE %s", m.tableDetail.filter)
 	}
-	b.WriteString("\n" + lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render(previewTitle) + "\n")
+	b.WriteString("\n" + styleSectionTitle.Render(previewTitle) + "\n")
 	if len(m.tableDetail.previewCols) == 0 || len(m.tableDetail.previewRows) == 0 {
 		b.WriteString(styleMutedText.Render("(no matching rows)") + "\n")
 	} else {
-		// Prepend row index column with selection arrow so users see which row Enter inspects.
 		dispCols := append([]string{"#"}, m.tableDetail.previewCols...)
 		dispRows := make([][]string, len(m.tableDetail.previewRows))
 		startRow := m.tableDetail.page*pageSize + 1
@@ -191,12 +205,18 @@ func (m *dashboardModel) renderTableDetailToVP() {
 			rowCopy = append(rowCopy, r...)
 			dispRows[i] = rowCopy
 		}
-		b.WriteString(formatCompactTable(dispCols, dispRows, w))
+		tableStr := formatCompactTable(dispCols, dispRows, w)
+		// Highlight the currently selected data row across the full width.
+		tLines := strings.Split(strings.TrimRight(tableStr, "\n"), "\n")
+		selectedIdx := 2 + m.explorerRowCursor // header + separator + row
+		if selectedIdx >= 2 && selectedIdx < len(tLines) {
+			plain := ansi.Strip(tLines[selectedIdx])
+			tLines[selectedIdx] = styleSelectedRow.Width(w).Render(plain)
+		}
+		b.WriteString(strings.Join(tLines, "\n") + "\n")
 	}
 	m.tableDetailVP.SetContent(b.String())
 	m.tableDetailVP.GotoTop()
-	// Preview table is the last block; every line ends with "\n", so the
-	// selected row's line index can be derived from the total newline count.
 	m.explorerCursorLine = -1
 	if n := len(m.tableDetail.previewRows); n > 0 {
 		m.explorerCursorLine = strings.Count(b.String(), "\n") - n + m.explorerRowCursor
@@ -242,23 +262,45 @@ func (m *dashboardModel) renderQueryResultToVP() {
 	m.queryTotalW = totalW
 	scrollInfo := ""
 	if totalW > w {
-		scrollInfo = fmt.Sprintf("  •  col offset %d (Shift+←/→ or </> to scroll, 0 to reset)", m.queryXOffset)
+		scrollInfo = fmt.Sprintf("  •  col offset %d (</>: h-scroll, 0: reset)", m.queryXOffset)
 	}
 	header := styleMutedText.Render(fmt.Sprintf("%d row(s) returned in %s (max 200 shown)%s", len(m.queryResult.rows), dur, scrollInfo))
 	m.queryVP.SetContent(header + "\n\n" + tableStr)
 	m.queryVP.GotoTop()
 }
 
-func (m dashboardModel) View() string {
+func (m dashboardModel) renderTopHeader() string {
+	runningCount := 0
+	for _, e := range m.entries {
+		if e.running {
+			runningCount++
+		}
+	}
+
 	dockerBadge := styleBadgeRun.Render("● runtime ok")
 	if m.dockerErr != nil {
 		dockerBadge = styleErrorText.Render("✗ runtime unavailable")
 	}
-	header := fmt.Sprintf("%s   %s   %s",
-		styleHeader.Render(" xmdb "),
-		dockerBadge,
-		styleMutedText.Render(fmt.Sprintf("%d database(s)", len(m.entries))),
-	)
+
+	summary := styleMutedText.Render(fmt.Sprintf("%d/%d running", runningCount, len(m.entries)))
+	left := fmt.Sprintf("%s  %s  %s", styleHeader.Render(" xmdb "), dockerBadge, summary)
+	right := styleMutedText.Render("Ctrl+P Palette  •  ? Help")
+
+	if m.width <= 0 {
+		return left
+	}
+	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right) - 1
+	if gap >= 2 {
+		return left + strings.Repeat(" ", gap) + right
+	}
+	if lipgloss.Width(left) > m.width {
+		return ansi.Truncate(left, max(20, m.width-1), "…")
+	}
+	return left
+}
+
+func (m dashboardModel) View() string {
+	header := m.renderTopHeader()
 
 	stacked, leftW, leftH, rightW, rightH := m.layoutDimensions()
 	leftPane := m.renderLeftPane(leftW, leftH)
@@ -273,6 +315,12 @@ func (m dashboardModel) View() string {
 
 	footer := m.renderFooter()
 	base := lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
+
+	if m.confirmMode != "" {
+		if sel := m.selected(); sel != nil {
+			return renderOverlay(base, renderConfirmModal(m.confirmMode, sel.db, sel.running, m.width), m.width, m.height)
+		}
+	}
 
 	switch m.modal {
 	case modalHelp:
@@ -328,26 +376,41 @@ func (m dashboardModel) View() string {
 }
 
 func (m dashboardModel) renderLeftPane(width, height int) string {
+	innerW := max(16, width-4)
+	vis := m.leftVisibleLines()
+	end := min(len(m.rows), m.leftOffset+vis)
+
+	var scrollArrows string
+	if m.leftOffset > 0 {
+		scrollArrows += "▲"
+	}
+	if end < len(m.rows) {
+		scrollArrows += "▼"
+	}
+
+	title := lipgloss.NewStyle().Bold(true).Foreground(colorPrimary).Render("Databases")
+	if scrollArrows != "" {
+		gap := max(1, innerW-lipgloss.Width(title)-lipgloss.Width(scrollArrows))
+		title += strings.Repeat(" ", gap) + styleMutedText.Render(scrollArrows)
+	}
+
 	var b strings.Builder
-	b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(colorPrimary).Render("Databases") + "\n")
+	b.WriteString(title + "\n")
 
 	if m.filtering {
 		b.WriteString(m.filterInput.View() + "\n")
 	} else if q := strings.TrimSpace(m.filterInput.Value()); q != "" {
-		b.WriteString(styleMutedText.Render("Filter: "+q+" (Esc to clear)") + "\n")
+		b.WriteString(styleMutedText.Render("Filter: "+q+" (Esc)") + "\n")
 	}
 	b.WriteString("\n")
 
 	if len(m.rows) == 0 {
 		if len(m.entries) == 0 {
-			b.WriteString(styleMutedText.Render("No databases yet.\nPress 'n' to create one!"))
+			b.WriteString(styleMutedText.Render("No databases yet.\n") + renderKeycapHints([]keyHint{{key: "n", label: "create"}}))
 		} else {
-			b.WriteString(styleMutedText.Render("No databases match filter."))
+			b.WriteString(styleMutedText.Render("No databases match filter.\n") + renderKeycapHints([]keyHint{{key: "Esc", label: "clear"}}))
 		}
 	} else {
-		innerW := max(16, width-4)
-		vis := m.leftVisibleLines()
-		end := min(len(m.rows), m.leftOffset+vis)
 		for i := m.leftOffset; i < end; i++ {
 			r := m.rows[i]
 			var line string
@@ -356,7 +419,7 @@ func (m dashboardModel) renderLeftPane(width, height int) string {
 				if m.collapsedGroups[r.group] {
 					arrow = "▶"
 				}
-				label := fmt.Sprintf("%s %s (%d/%d running)", arrow, r.group, r.runningCount, r.count)
+				label := fmt.Sprintf("%s %s (%d/%d)", arrow, r.group, r.runningCount, r.count)
 				if lipgloss.Width(label) > innerW {
 					label = ansi.Truncate(label, innerW-1, "…")
 				}
@@ -367,18 +430,28 @@ func (m dashboardModel) renderLeftPane(width, height int) string {
 				}
 			} else if r.entry != nil {
 				e := r.entry
-				badge := styleBadgeStop.Render("○")
+				dot := "○"
 				if e.running {
-					badge = styleBadgeRun.Render("●")
+					dot = "●"
 				}
-				txt := fmt.Sprintf("  %s %s (%s:%d)", badge, e.db.Name, e.db.Provider, e.db.Port)
-				if lipgloss.Width(txt) > innerW {
-					txt = ansi.Truncate(txt, innerW-1, "…")
+				rightPlain := fmt.Sprintf("%s:%d", providerShortTag(e.db.Provider), e.db.Port)
+				nameBudget := max(4, innerW-lipgloss.Width(rightPlain)-5)
+				name := e.db.Name
+				if lipgloss.Width(name) > nameBudget {
+					name = ansi.Truncate(name, max(1, nameBudget-1), "…")
 				}
+				gap := max(1, innerW-lipgloss.Width(name)-lipgloss.Width(rightPlain)-4)
+
 				if i == m.cursor {
-					line = styleSelectedRow.Width(innerW).Render(txt)
+					rowText := fmt.Sprintf("  %s %s%s%s", dot, name, strings.Repeat(" ", gap), rightPlain)
+					line = styleSelectedRow.Width(innerW).Render(rowText)
 				} else {
-					line = txt
+					badge := styleBadgeStop.Render("○")
+					if e.running {
+						badge = styleBadgeRun.Render("●")
+					}
+					styledRight := providerBadge(e.db.Provider) + styleMutedText.Render(fmt.Sprintf(":%d", e.db.Port))
+					line = fmt.Sprintf("  %s %s%s%s", badge, name, strings.Repeat(" ", gap), styledRight)
 				}
 			}
 			b.WriteString(line + "\n")
@@ -413,7 +486,8 @@ func (m dashboardModel) renderRightPane(width, height int) string {
 			tabParts = append(tabParts, styleTabInactive.Render(t))
 		}
 	}
-	tabBar := strings.Join(tabParts, " ")
+	innerW := max(20, width-4)
+	tabBar := strings.Join(tabParts, " ") + "\n" + styleTabDivider.Render(strings.Repeat("─", innerW))
 
 	paneStyle := stylePane
 	if m.focusPane == 1 {
@@ -423,22 +497,27 @@ func (m dashboardModel) renderRightPane(width, height int) string {
 	if row := m.selectedRow(); row != nil && row.isGroup {
 		var gb strings.Builder
 		gb.WriteString(tabBar + "\n\n")
-		gb.WriteString(styleGroupHeader.Render("Group: "+row.group) + "\n")
-		gb.WriteString(fmt.Sprintf("Databases: %d (%d running)\n\n", row.count, row.runningCount))
+		var groupBody strings.Builder
+		groupBody.WriteString(styleGroupHeader.Render("Group: "+row.group) + "\n")
+		groupBody.WriteString(styleMutedText.Render(fmt.Sprintf("%d database(s)  •  %d running", row.count, row.runningCount)) + "\n\n")
 		for _, e := range m.groupEntries(row.group) {
 			badge := styleBadgeStop.Render("○ stopped")
 			if e.running {
 				badge = styleBadgeRun.Render("● running")
 			}
-			gb.WriteString(fmt.Sprintf("  %s  %s  (%s:%d)\n", badge, e.db.Name, e.db.Provider, e.db.Port))
+			groupBody.WriteString(fmt.Sprintf("  %s  %-22s  %s\n", badge, e.db.Name, providerBadge(e.db.Provider)+styleMutedText.Render(fmt.Sprintf(":%d", e.db.Port))))
 		}
-		gb.WriteString("\n" + styleMutedText.Render("Enter/Space: expand/collapse  •  s: start/stop all in group"))
+		gb.WriteString(styleSectionCard.Width(max(30, innerW-2)).Render(strings.TrimRight(groupBody.String(), "\n")) + "\n\n")
+		gb.WriteString(renderKeycapHints([]keyHint{
+			{key: "Enter/Space", label: "collapse/expand"},
+			{key: "s", label: "start/stop group"},
+		}))
 		return paneStyle.Width(width).Height(height).Render(gb.String())
 	}
 
 	sel := m.selected()
 	if sel == nil {
-		content := tabBar + "\n\n" + styleMutedText.Render("Select a database from the list.")
+		content := tabBar + "\n\n" + styleMutedText.Render("Select a database from the list, or press ") + styleKeycap.Render("n") + styleMutedText.Render(" to create one.")
 		return paneStyle.Width(width).Height(height).Render(content)
 	}
 
@@ -458,70 +537,116 @@ func (m dashboardModel) renderRightPane(width, height int) string {
 	return paneStyle.Width(width).Height(height).Render(content)
 }
 
-func (m dashboardModel) renderInfoTab(e *dbEntry) string {
+func (m *dashboardModel) refreshInfoViewport() {
+	sel := m.selected()
+	if sel == nil {
+		m.infoVP.SetContent("")
+		return
+	}
+	w := max(24, m.infoVP.Width)
+	m.infoVP.SetContent(m.buildInfoContent(sel, w))
+}
+
+func (m dashboardModel) buildInfoContent(e *dbEntry, innerW int) string {
 	db := e.db
+	cardW := max(26, innerW-2)
+
 	statusStr := styleBadgeStop.Render("○ stopped")
 	if e.running {
 		statusStr = styleBadgeRun.Render("● running")
-	}
-
-	pass := "•••••••••••• (press 'p' to reveal)"
-	if m.showPassword {
-		pass = db.GetPassword()
 	}
 
 	provLabel := fmt.Sprintf("%s (%s)", db.Provider, db.Version)
 	if db.Preset != "" {
 		provLabel += fmt.Sprintf(" [%s]", db.Preset)
 	}
-	rows := [][2]string{
-		{"Name", db.Name},
-		{"Provider", provLabel},
-		{"Group", service.GroupLabel(db.Group)},
-		{"Status", statusStr},
-		{"Port", fmt.Sprintf("127.0.0.1:%d", db.Port)},
-	}
-	if db.CustomImage != "" {
-		rows = append(rows, [2]string{"Image", db.CustomImage})
-	}
-	if m.selectedEngineKind() != providers.EngineKV {
-		rows = append(rows, [2]string{"Database", db.DatabaseName})
-	}
-	rows = append(rows,
-		[2]string{"User", db.GetUsername()},
-		[2]string{"Password", pass},
-		[2]string{"Container", db.ContainerName},
-		[2]string{"Volume", db.VolumeName},
-		[2]string{"Created", db.CreatedAt.Format("2006-01-02 15:04")},
-	)
 
-	var b strings.Builder
-	for _, r := range rows {
-		b.WriteString(styleLabel.Render(r[0]+":") + " " + r[1] + "\n")
+	var overview strings.Builder
+	overview.WriteString(styleSectionTitle.Render("Overview & Connection") + "\n")
+	overview.WriteString(styleLabel.Render("Name:") + " " + lipgloss.NewStyle().Bold(true).Foreground(colorBright).Render(db.Name) + "\n")
+	overview.WriteString(styleLabel.Render("Provider:") + " " + providerBadge(db.Provider) + " " + provLabel + "\n")
+	overview.WriteString(styleLabel.Render("Group:") + " " + service.GroupLabel(db.Group) + "\n")
+	overview.WriteString(styleLabel.Render("Status:") + " " + statusStr + "\n")
+	overview.WriteString(styleLabel.Render("Endpoint:") + " " + fmt.Sprintf("127.0.0.1:%d", db.Port))
+	if !e.running {
+		overview.WriteString("\n" + styleMutedText.Render("Tip: press 's' in Sidebar to start container"))
 	}
-	b.WriteString("\n" + styleLabel.Render("Conn String:") + "\n")
-	b.WriteString(lipgloss.NewStyle().Foreground(colorSuccess).Render(e.connStr) + "\n")
+	if e.connStr != "" {
+		overview.WriteString("\n\n" + styleMutedText.Render("Connection String (press 'c' to copy):") + "\n")
+		overview.WriteString(styleConnBox.Width(max(20, cardW-4)).Render(e.connStr))
+	}
+
+	pass := "•••••••••••• " + styleMutedText.Render("(press 'p' to reveal)")
+	if m.showPassword {
+		pass = db.GetPassword()
+	}
+
+	var creds strings.Builder
+	creds.WriteString(styleSectionTitle.Render("Credentials") + "\n")
+	if m.selectedEngineKind() != providers.EngineKV {
+		creds.WriteString(styleLabel.Render("Database:") + " " + db.DatabaseName + "\n")
+	}
+	creds.WriteString(styleLabel.Render("User:") + " " + db.GetUsername() + "\n")
+	creds.WriteString(styleLabel.Render("Password:") + " " + pass)
+
+	var runtimeSec strings.Builder
+	runtimeSec.WriteString(styleSectionTitle.Render("Runtime & Storage") + "\n")
+	if db.CustomImage != "" {
+		runtimeSec.WriteString(styleLabel.Render("Image:") + " " + db.CustomImage + "\n")
+	}
+	runtimeSec.WriteString(styleLabel.Render("Container:") + " " + db.ContainerName + "\n")
+	runtimeSec.WriteString(styleLabel.Render("Volume:") + " " + db.VolumeName + "\n")
+	runtimeSec.WriteString(styleLabel.Render("Created:") + " " + db.CreatedAt.Format("2006-01-02 15:04"))
+
 	if e.running {
-		b.WriteString("\n" + renderLiveMetricsCard(m.metrics[db.Name]))
+		runtimeSec.WriteString("\n\n" + renderLiveMetricsCard(m.metrics[db.Name]))
 	}
-	return b.String()
+
+	return strings.Join([]string{
+		styleSectionCard.Width(cardW).Render(overview.String()),
+		styleSectionCard.Width(cardW).Render(creds.String()),
+		styleSectionCard.Width(cardW).Render(runtimeSec.String()),
+	}, "\n")
+}
+
+func (m dashboardModel) renderInfoTab(e *dbEntry) string {
+	// Keep infoVP synchronized in case View() is called without prior refreshInfoViewport().
+	w := max(24, m.infoVP.Width)
+	if m.infoVP.Width <= 0 {
+		w = 48
+	}
+	content := m.buildInfoContent(e, w)
+	if m.infoVP.Height <= 0 {
+		return content
+	}
+	vp := m.infoVP
+	vp.SetContent(content)
+	return vp.View()
 }
 
 func (m dashboardModel) renderLogsTab() string {
 	var b strings.Builder
-	followBadge := styleMutedText.Render("follow:off")
+	followBadge := stylePillMuted.Render("PAUSED")
 	if m.logFollow {
-		followBadge = styleBadgeRun.Render("follow:on")
+		followBadge = stylePillSuccess.Render("LIVE")
 	}
-	status := fmt.Sprintf("%s  •  f: follow  •  /: search", followBadge)
+	pct := ""
+	if m.logsVP.TotalLineCount() > m.logsVP.Height {
+		pct = fmt.Sprintf("  •  %3.0f%%", m.logsVP.ScrollPercent()*100)
+	}
+	status := fmt.Sprintf("%s  •  f: follow  •  /: search%s", followBadge, pct)
 	if m.logSearching {
 		status = m.logSearchInput.View()
 	} else if m.logSearchQuery != "" {
-		status = fmt.Sprintf("search: %q (%d matches, n/N: jump, Esc: clear)", m.logSearchQuery, len(m.logMatchLines))
+		status = fmt.Sprintf("search: %q (%d matches, n/N: jump, Esc: clear)%s", m.logSearchQuery, len(m.logMatchLines), pct)
 	}
 	b.WriteString(styleMutedText.Render(status) + "\n")
 	if m.detailLoading {
 		b.WriteString(lipgloss.NewStyle().Foreground(colorWarning).Render(m.spinner.View() + " Loading logs..."))
+		return b.String()
+	}
+	if sel := m.selected(); sel != nil && !sel.running && strings.TrimSpace(m.detailLogs) == "" {
+		b.WriteString(styleMutedText.Render("Container is stopped and has no cached logs. Press 's' in Sidebar to start."))
 		return b.String()
 	}
 	b.WriteString(m.logsVP.View())
@@ -532,8 +657,11 @@ func (m dashboardModel) renderTablesTab() string {
 	if m.detailLoading {
 		return lipgloss.NewStyle().Foreground(colorWarning).Render(m.spinner.View() + " Loading tables & schema...")
 	}
+	if sel := m.selected(); sel != nil && !sel.running {
+		return styleMutedText.Render("Database is stopped. Press 's' in Sidebar to start and inspect schema & data.")
+	}
 	if m.detailErr != nil {
-		return styleMutedText.Render(m.detailErr.Error())
+		return styleErrorText.Render(m.detailErr.Error())
 	}
 
 	kind := m.selectedEngineKind()
@@ -560,7 +688,7 @@ func (m dashboardModel) renderTablesTab() string {
 			itemLabel = "collections"
 		}
 		if len(m.detailTables) == 0 {
-			return styleMutedText.Render(fmt.Sprintf("(no %s found)", itemLabel))
+			return styleMutedText.Render(fmt.Sprintf("(no %s found — press 'r' to refresh)", itemLabel))
 		}
 		b.WriteString(styleMutedText.Render("Enter: inspect  •  Q: query  •  /: filter  •  r: refresh") + "\n")
 		if m.tableFiltering {
@@ -572,18 +700,18 @@ func (m dashboardModel) renderTablesTab() string {
 		return b.String()
 	}
 
-	viewBadge := styleMutedText.Render("view:list")
+	viewBadge := stylePillMuted.Render("LIST")
 	if m.tableViewDiagram {
-		viewBadge = styleBadgeRun.Render("view:diagram")
+		viewBadge = stylePillActive.Render("ERD")
 	}
-	fieldsBadge := styleMutedText.Render("fields:off")
+	fieldsBadge := stylePillMuted.Render("FIELDS:OFF")
 	if m.tableShowFields {
-		fieldsBadge = styleBadgeRun.Render("fields:on")
+		fieldsBadge = stylePillSuccess.Render("FIELDS:ON")
 	}
 
 	if m.selectedTable != "" {
 		var b strings.Builder
-		status := fmt.Sprintf("%s  %s  •  Enter: inspect row  •  ,/.: page  •  W: filter  •  o: sort  •  Esc: back", viewBadge, fieldsBadge)
+		status := fmt.Sprintf("%s %s  •  Enter: inspect row  •  ,/.: page  •  W: filter  •  o: sort  •  Esc: back", viewBadge, fieldsBadge)
 		b.WriteString(styleMutedText.Render(status) + "\n")
 		if m.explorerFiltering {
 			b.WriteString("WHERE: " + m.explorerFilterInput.View() + "\n")
@@ -596,7 +724,7 @@ func (m dashboardModel) renderTablesTab() string {
 		return b.String()
 	}
 	if len(m.detailTables) == 0 {
-		return styleMutedText.Render("(no tables found)")
+		return styleMutedText.Render("(no tables found — open Query tab [4] to create tables or run migrations)")
 	}
 	var b strings.Builder
 	if m.tableViewDiagram {
@@ -607,8 +735,8 @@ func (m dashboardModel) renderTablesTab() string {
 		case 2:
 			zoomLabel = "150%"
 		}
-		zoomBadge := styleBadgeRun.Render("zoom:" + zoomLabel)
-		status := fmt.Sprintf("%s  %s  %s  •  +/-: zoom  •  Shift+Arrows: pan  •  v: view  •  f: fields", viewBadge, fieldsBadge, zoomBadge)
+		zoomBadge := stylePillMuted.Render("ZOOM:" + zoomLabel)
+		status := fmt.Sprintf("%s %s %s  •  +/-: zoom  •  Shift+Arrows: pan  •  v: view  •  f: fields", viewBadge, fieldsBadge, zoomBadge)
 		b.WriteString(styleMutedText.Render(status) + "\n")
 		if m.erdLayout != nil && m.erdLayout.canvas != nil {
 			w := max(24, m.tableOverviewVP.Width)
@@ -628,7 +756,7 @@ func (m dashboardModel) renderTablesTab() string {
 			}
 		}
 	} else {
-		status := fmt.Sprintf("%s  %s  •  Enter: inspect  •  Q: query  •  /: filter  •  v: view  •  f: fields", viewBadge, fieldsBadge)
+		status := fmt.Sprintf("%s %s  •  Enter: inspect  •  Q: query  •  /: filter  •  v: view  •  f: fields", viewBadge, fieldsBadge)
 		b.WriteString(styleMutedText.Render(status) + "\n")
 		if m.tableFiltering {
 			b.WriteString("Filter: " + m.tableFilterInput.View() + "\n")
@@ -643,30 +771,39 @@ func (m dashboardModel) renderTablesTab() string {
 func (m dashboardModel) renderQueryTab() string {
 	var b strings.Builder
 	kind := m.selectedEngineKind()
-	hint := "i/Enter: write query  •  Ctrl+S: save  •  Ctrl+O: snippets"
+	editorW := max(24, m.queryVP.Width)
+
+	modeBadge := stylePillMuted.Render("READY")
+	hint := "i/Enter: edit  •  Ctrl+S: save  •  Ctrl+O: snippets"
 	if kind == providers.EngineSQL {
 		hint += "  •  E: EXPLAIN"
 	}
 	if m.queryResult != nil && m.queryResult.isSelect {
 		hint += "  •  e: export  •  c: copy JSON"
-		if m.queryTotalW > max(24, m.queryVP.Width) {
+		if m.queryTotalW > editorW {
 			hint += "  •  </>: h-scroll"
 		}
 	}
+
 	if m.queryInput.Focused() {
-		hint = "Ctrl+R / F5: execute  •  Ctrl+S: save snippet  •  Ctrl+O: snippets  •  ↑/↓: history  •  Esc: blur"
-		b.WriteString(m.queryInput.View() + "\n")
+		modeBadge = stylePillActive.Render("EDITING")
+		hint = "Ctrl+R/F5: run  •  Ctrl+S: save  •  Ctrl+O: snippets  •  ↑/↓: history  •  Esc: done"
+		b.WriteString(styleEditorFocused.Width(max(20, editorW-2)).Render(m.queryInput.View()) + "\n")
 	} else if kind == providers.EngineSQL && strings.TrimSpace(m.queryInput.Value()) != "" {
-		// Show syntax-highlighted preview box when editor is blurred
-		b.WriteString(lipgloss.NewStyle().Border(lipgloss.NormalBorder()).BorderForeground(colorSubtle).Padding(0, 1).Render(highlightSQL(m.queryInput.Value())) + "\n")
+		b.WriteString(styleEditorBlurred.Width(max(20, editorW-2)).Render(highlightSQL(m.queryInput.Value())) + "\n")
 	} else {
-		b.WriteString(m.queryInput.View() + "\n")
+		b.WriteString(styleEditorBlurred.Width(max(20, editorW-2)).Render(m.queryInput.View()) + "\n")
 	}
-	b.WriteString(styleMutedText.Render(hint) + "\n\n")
+
+	b.WriteString(modeBadge + "  " + styleMutedText.Render(hint) + "\n\n")
 	if m.queryLoading {
 		b.WriteString(lipgloss.NewStyle().Foreground(colorWarning).Render(m.spinner.View() + " Executing query..."))
 	} else if m.queryResult == nil && m.queryErr == nil {
-		b.WriteString(styleMutedText.Render("Results will appear here."))
+		if sel := m.selected(); sel != nil && !sel.running {
+			b.WriteString(styleMutedText.Render("Database is stopped. Press 's' in Sidebar to start before running queries."))
+		} else {
+			b.WriteString(styleMutedText.Render("Results will appear here."))
+		}
 	} else {
 		b.WriteString(m.queryVP.View())
 	}
@@ -696,14 +833,6 @@ func (m dashboardModel) renderBusySummary() string {
 }
 
 func (m dashboardModel) renderFooter() string {
-	if m.confirmMode != "" && m.selected() != nil {
-		action := "Remove"
-		if m.confirmMode == "reset" {
-			action = "Reset (wipe all data)"
-		}
-		return styleErrorText.Render(fmt.Sprintf("  %s '%s'? Press [y] to confirm, any other key to cancel.", action, m.selected().db.Name))
-	}
-
 	var statusLine string
 	if m.busy != "" {
 		statusLine = lipgloss.NewStyle().Foreground(colorWarning).Render("  " + m.spinner.View() + " " + m.renderBusySummary())
@@ -715,40 +844,135 @@ func (m dashboardModel) renderFooter() string {
 		}
 	}
 
-	helpText := m.footerHelpText()
-	if m.width > 0 && lipgloss.Width(helpText) > m.width {
-		helpText = ansi.Truncate(helpText, max(20, m.width-1), "…")
-	}
-	help := styleHelpBar.Render(helpText)
+	ctxLabel, hints := m.footerContextHints()
+	help := renderResponsiveFooterBar(ctxLabel, hints, m.width)
 	if statusLine != "" {
 		return statusLine + "\n" + help
 	}
 	return help
 }
 
-func (m dashboardModel) footerHelpText() string {
+func renderResponsiveFooterBar(ctxLabel string, hints []keyHint, maxWidth int) string {
+	prefix := "  " + styleContextPill.Render(ctxLabel)
+	if maxWidth <= 0 {
+		return prefix + "  " + renderKeycapHints(hints)
+	}
+	var out strings.Builder
+	out.WriteString(prefix)
+	curW := lipgloss.Width(prefix)
+	for _, h := range hints {
+		chip := "  " + styleKeycap.Render(h.key) + " " + styleKeyLabel.Render(h.label)
+		cw := lipgloss.Width(chip)
+		if curW+cw > maxWidth-1 {
+			break
+		}
+		out.WriteString(chip)
+		curW += cw
+	}
+	return out.String()
+}
+
+func (m dashboardModel) footerContextHints() (string, []keyHint) {
 	if m.focusPane == 0 {
-		return "  [Sidebar] ↑/↓: nav  •  s: start/stop  •  n: new  •  S: snap  •  E: edit  •  D: doctor  •  C: clone  •  x: shell  •  Ctrl+P: palette  •  ?: help  •  q: quit"
+		return "[Sidebar]", []keyHint{
+			{key: "↑/↓", label: "nav"},
+			{key: "s", label: "start/stop"},
+			{key: "n", label: "new"},
+			{key: "E", label: "edit"},
+			{key: "S", label: "snap"},
+			{key: "C", label: "clone"},
+			{key: "x", label: "shell"},
+			{key: "d", label: "del"},
+			{key: "Ctrl+P", label: "palette"},
+			{key: "?", label: "help"},
+			{key: "q", label: "quit"},
+		}
 	}
 
 	switch m.activeTab {
 	case 0:
-		return "  [Info] c: copy conn  •  p: password  •  S: snapshots  •  E: edit  •  D: doctor  •  Ctrl+P: palette  •  1-4/Tab: tab  •  ?: help"
+		return "[Info]", []keyHint{
+			{key: "c", label: "copy conn"},
+			{key: "p", label: "password"},
+			{key: "S", label: "snapshots"},
+			{key: "E", label: "edit"},
+			{key: "D", label: "doctor"},
+			{key: "1-4/Tab", label: "tab"},
+			{key: "Ctrl+P", label: "palette"},
+			{key: "?", label: "help"},
+		}
 	case 1:
-		return "  [Logs] ↑/↓: scroll  •  f: follow  •  /: search  •  n/N: match  •  Ctrl+P: palette  •  1-4/Tab: tab  •  ?: help"
+		return "[Logs]", []keyHint{
+			{key: "↑/↓", label: "scroll"},
+			{key: "f", label: "follow"},
+			{key: "/", label: "search"},
+			{key: "n/N", label: "match"},
+			{key: "1-4/Tab", label: "tab"},
+			{key: "Ctrl+P", label: "palette"},
+			{key: "?", label: "help"},
+		}
 	case 2:
 		if m.selectedTable != "" {
-			return "  [Table Detail] ↑/↓: row  •  Enter: inspect row  •  ,/.: page  •  W: filter  •  o: sort  •  Q: query  •  Esc: back  •  ?: help"
+			return "[Table Detail]", []keyHint{
+				{key: "↑/↓", label: "row"},
+				{key: "Enter", label: "inspect"},
+				{key: ",/.", label: "page"},
+				{key: "W", label: "filter"},
+				{key: "o", label: "sort"},
+				{key: "Q", label: "query"},
+				{key: "Esc", label: "back"},
+				{key: "?", label: "help"},
+			}
 		}
 		if m.tableViewDiagram && m.selectedEngineKind() == providers.EngineSQL {
-			return "  [Tables ERD] ↑/↓: select  •  +/-: zoom  •  Shift+Arrows: pan  •  Enter: explore  •  Q: query  •  v: view  •  ?: help"
+			return "[Tables ERD]", []keyHint{
+				{key: "↑/↓", label: "select"},
+				{key: "+/-", label: "zoom"},
+				{key: "Shift+Arrows", label: "pan"},
+				{key: "Enter", label: "explore"},
+				{key: "Q", label: "query"},
+				{key: "v", label: "view"},
+				{key: "?", label: "help"},
+			}
 		}
-		return "  [Tables] ↑/↓: select  •  /: filter  •  Enter: explore  •  Q: query  •  Ctrl+P: palette  •  ←/Esc: sidebar  •  ?: help"
+		return "[Tables]", []keyHint{
+			{key: "↑/↓", label: "select"},
+			{key: "/", label: "filter"},
+			{key: "Enter", label: "explore"},
+			{key: "Q", label: "query"},
+			{key: "←/Esc", label: "sidebar"},
+			{key: "Ctrl+P", label: "palette"},
+			{key: "?", label: "help"},
+		}
 	case 3:
-		return "  [Query] i/Enter: edit  •  Ctrl+S: save  •  Ctrl+O: snippets  •  E: EXPLAIN  •  e: export  •  c: copy  •  Ctrl+P: palette  •  ?: help"
+		return "[Query]", []keyHint{
+			{key: "i/Enter", label: "edit"},
+			{key: "Ctrl+S", label: "save"},
+			{key: "Ctrl+O", label: "snippets"},
+			{key: "E", label: "EXPLAIN"},
+			{key: "e", label: "export"},
+			{key: "c", label: "copy"},
+			{key: "Ctrl+P", label: "palette"},
+			{key: "?", label: "help"},
+		}
 	default:
-		return "  ←/Esc: sidebar  •  1-4/Tab: tab  •  Ctrl+P: palette  •  ?: help  •  q: quit"
+		return "[Dashboard]", []keyHint{
+			{key: "←/Esc", label: "sidebar"},
+			{key: "1-4/Tab", label: "tab"},
+			{key: "Ctrl+P", label: "palette"},
+			{key: "?", label: "help"},
+			{key: "q", label: "quit"},
+		}
 	}
+}
+
+func (m dashboardModel) footerHelpText() string {
+	ctxLabel, hints := m.footerContextHints()
+	parts := make([]string, 0, len(hints))
+	for _, h := range hints {
+		parts = append(parts, h.key+": "+h.label)
+	}
+	return "  " + ctxLabel + " " + strings.Join(parts, "  •  ")
 }
 
 // RunDashboard launches the interactive TUI dashboard.

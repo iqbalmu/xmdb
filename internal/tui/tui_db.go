@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -198,34 +197,8 @@ func fetchTableDetail(ctx context.Context, runtimeMode string, dbState *state.Da
 	return detail, nil
 }
 
-func fetchMongoCollections(ctx context.Context, runtimeMode string, dbState *state.Database, docProv providers.DocumentProvider) ([]docCollectionInfo, error) {
-	dockerMgr, err := container.NewDockerManager(runtimeMode)
-	if err != nil {
-		return nil, err
-	}
-	adminCfg := &providers.DBConfig{
-		Host:         "127.0.0.1",
-		Port:         dbState.Port,
-		RootPassword: dbState.RootPassword,
-		DatabaseName: dbState.DatabaseName,
-	}
-	var out bytes.Buffer
-	res, err := dockerMgr.Exec(ctx, dbState.ContainerID, dbState.ContainerName, docProv.ListCollectionsCommand(adminCfg), nil, &out)
-	if err != nil {
-		return nil, err
-	}
-	if res.ExitCode != 0 {
-		return nil, fmt.Errorf("listing collections failed: %s", strings.TrimSpace(res.Stderr))
-	}
-	raw := strings.TrimSpace(out.String())
-	if raw == "" {
-		return nil, nil
-	}
-	var cols []docCollectionInfo
-	if err := json.Unmarshal([]byte(raw), &cols); err != nil {
-		return nil, fmt.Errorf("parsing collections: %w", err)
-	}
-	return cols, nil
+func fetchMongoCollections(ctx context.Context, _ string, dbState *state.Database, _ providers.DocumentProvider) ([]docCollectionInfo, error) {
+	return fetchMongoCollectionsDirect(ctx, dbState)
 }
 
 func executeQuickQuery(ctx context.Context, runtimeMode string, dbState *state.Database, query string) (*sqlQueryResult, error) {
@@ -257,22 +230,13 @@ func executeQuickQuery(ctx context.Context, runtimeMode string, dbState *state.D
 		}, nil
 	}
 
-	if docProv, ok := providers.AsDocument(prov); ok {
-		dockerMgr, err := container.NewDockerManager(runtimeMode)
-		if err != nil {
-			return nil, err
-		}
+	if _, ok := providers.AsDocument(prov); ok {
 		start := time.Now()
-		var out bytes.Buffer
-		res, err := dockerMgr.Exec(ctx, dbState.ContainerID, dbState.ContainerName, docProv.EvalQueryCommand(adminCfg, q), nil, &out)
+		text, err := evalMongoQueryDirect(ctx, dbState, q)
 		dur := time.Since(start)
 		if err != nil {
 			return nil, err
 		}
-		if res.ExitCode != 0 {
-			return nil, fmt.Errorf("%s", strings.TrimSpace(res.Stderr))
-		}
-		text := strings.TrimSpace(out.String())
 		if text == "" {
 			text = "(ok)"
 		}
@@ -415,6 +379,9 @@ func formatCompactTableWithOffset(cols []string, rows [][]string, maxWidth, xOff
 				val = ansi.Truncate(val, widths[i]-1, "…")
 			}
 			pad := widths[i] - lipgloss.Width(val)
+			if val == "NULL" {
+				val = styleNullValue.Render(val)
+			}
 			if pad > 0 {
 				val += strings.Repeat(" ", pad)
 			}

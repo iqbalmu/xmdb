@@ -133,12 +133,6 @@ func listSQLFiles(dir string) []string {
 	return out
 }
 
-func renderOverlay(baseView, modalBox string, width, height int) string {
-	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, modalBox,
-		lipgloss.WithWhitespaceChars(" "),
-	)
-}
-
 func renderHelpModal(width int) string {
 	w := min(74, max(48, width-8))
 	sections := []struct {
@@ -198,7 +192,7 @@ func renderHelpModal(width int) string {
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString(styleMutedText.Render("Press ? or Esc to close"))
+	b.WriteString(renderKeycapHints([]keyHint{{key: "? / Esc", label: "close"}}))
 	return styleModal.Width(w).Render(b.String())
 }
 
@@ -208,7 +202,7 @@ func renderBackupModal(dbName string, input textinput.Model, width int) string {
 	b.WriteString(styleModalTitle.Render(fmt.Sprintf("Backup '%s'", dbName)) + "\n\n")
 	b.WriteString("Output SQL file path:\n")
 	b.WriteString(input.View() + "\n\n")
-	b.WriteString(styleMutedText.Render("Enter: start backup  •  Esc: cancel"))
+	b.WriteString(renderKeycapHints([]keyHint{{key: "Enter", label: "start backup"}, {key: "Esc", label: "cancel"}}))
 	return styleModal.Width(w).Render(b.String())
 }
 
@@ -221,7 +215,7 @@ func renderCloneModal(sourceName string, st cloneModalState, width int) string {
 	if st.errMsg != "" {
 		b.WriteString(styleErrorText.Render(st.errMsg) + "\n")
 	}
-	b.WriteString("\n" + styleMutedText.Render("Enter: start clone  •  Esc: cancel"))
+	b.WriteString("\n" + renderKeycapHints([]keyHint{{key: "Enter", label: "start clone"}, {key: "Esc", label: "cancel"}}))
 	return styleModal.Width(w).Render(b.String())
 }
 
@@ -230,14 +224,12 @@ func renderExportModal(dbName string, st exportModalState, width int) string {
 	var b strings.Builder
 	b.WriteString(styleModalTitle.Render(fmt.Sprintf("Export Query Result (%s)", dbName)) + "\n\n")
 
-	csvPill := "[ CSV ]"
-	jsonPill := "[ JSON ]"
+	csvPill := stylePillMuted.Render("CSV")
+	jsonPill := stylePillMuted.Render("JSON")
 	if st.format == "csv" {
-		csvPill = styleSelectedRow.Render(" ▸ CSV ")
-		jsonPill = styleMutedText.Render("   JSON ")
+		csvPill = stylePillActive.Render("▸ CSV")
 	} else {
-		csvPill = styleMutedText.Render("   CSV ")
-		jsonPill = styleSelectedRow.Render(" ▸ JSON ")
+		jsonPill = stylePillActive.Render("▸ JSON")
 	}
 	b.WriteString("Format: " + csvPill + "  " + jsonPill + "\n\n")
 	b.WriteString("Output file path:\n")
@@ -245,21 +237,31 @@ func renderExportModal(dbName string, st exportModalState, width int) string {
 	if st.errMsg != "" {
 		b.WriteString(styleErrorText.Render(st.errMsg) + "\n")
 	}
-	b.WriteString("\n" + styleMutedText.Render("Tab: switch format  •  Enter: export  •  Esc: cancel"))
+	b.WriteString("\n" + renderKeycapHints([]keyHint{
+		{key: "Tab", label: "switch format"},
+		{key: "Enter", label: "export"},
+		{key: "Esc", label: "cancel"},
+	}))
 	return styleModal.Width(w).Render(b.String())
 }
 
 func renderRestoreModal(dbName string, st restoreModalState, width int) string {
 	w := min(68, max(46, width-8))
 	var b strings.Builder
-	b.WriteString(styleModalTitle.Render(fmt.Sprintf("Restore '%s'", dbName)) + "\n\n")
 
 	if st.confirming != "" {
-		b.WriteString(styleWarningText.Render("WARNING: This will overwrite data in '"+dbName+"'.") + "\n")
-		b.WriteString("File: " + st.confirming + "\n\n")
-		b.WriteString(styleErrorText.Render("Press [y] to confirm restore, any other key to cancel."))
-		return styleModal.Width(w).Render(b.String())
+		b.WriteString(styleModalTitleWarning.Render(fmt.Sprintf("Restore '%s'", dbName)) + "\n\n")
+		b.WriteString(styleWarningText.Render("WARNING: This will overwrite existing data in '"+dbName+"'.") + "\n\n")
+		b.WriteString(styleMutedText.Render("  • File: ") + st.confirming + "\n")
+		b.WriteString(styleMutedText.Render("  • A safety auto-snapshot will be saved before restoring\n\n"))
+		b.WriteString(renderKeycapHints([]keyHint{
+			{key: "y", label: "confirm restore"},
+			{key: "n / Esc", label: "cancel"},
+		}))
+		return styleModalWarning.Width(w).Render(b.String())
 	}
+
+	b.WriteString(styleModalTitle.Render(fmt.Sprintf("Restore '%s'", dbName)) + "\n\n")
 
 	if st.customMode {
 		b.WriteString("Enter path to .sql backup file:\n")
@@ -268,35 +270,34 @@ func renderRestoreModal(dbName string, st restoreModalState, width int) string {
 			b.WriteString(styleErrorText.Render(st.errMsg) + "\n")
 		}
 		b.WriteString("\n")
-		hint := "Enter: select  •  Esc: cancel"
+		hints := []keyHint{{key: "Enter", label: "select"}}
 		if len(st.files) > 0 {
-			hint = "Enter: select  •  Tab: pick from list  •  Esc: cancel"
+			hints = append(hints, keyHint{key: "Tab", label: "pick from list"})
 		}
-		b.WriteString(styleMutedText.Render(hint))
+		hints = append(hints, keyHint{key: "Esc", label: "cancel"})
+		b.WriteString(renderKeycapHints(hints))
 		return styleModal.Width(w).Render(b.String())
 	}
 
-	b.WriteString("Select a .sql file in current directory:\n\n")
-	maxShow := min(len(st.files), 10)
-	start := 0
-	if st.cursor >= maxShow {
-		start = st.cursor - maxShow + 1
-	}
-	end := min(len(st.files), start+maxShow)
+	start, end := visibleWindow(len(st.files), st.cursor, 10)
+	b.WriteString("Select a .sql file in current directory:" + scrollWindowIndicator(start, end, len(st.files)) + "\n\n")
 	for i := start; i < end; i++ {
-		prefix := "  "
 		line := st.files[i]
 		if i == st.cursor {
-			prefix = "▸ "
-			b.WriteString(styleSelectedRow.Render(prefix+line) + "\n")
+			b.WriteString(styleSelectedRow.Width(w-6).Render("▸ "+line) + "\n")
 		} else {
-			b.WriteString(prefix + line + "\n")
+			b.WriteString("  " + line + "\n")
 		}
 	}
 	if st.errMsg != "" {
 		b.WriteString("\n" + styleErrorText.Render(st.errMsg) + "\n")
 	}
-	b.WriteString("\n" + styleMutedText.Render("↑/↓: select  •  Enter: restore  •  t: type path  •  Esc: cancel"))
+	b.WriteString("\n" + renderKeycapHints([]keyHint{
+		{key: "↑/↓", label: "select"},
+		{key: "Enter", label: "restore"},
+		{key: "t", label: "type path"},
+		{key: "Esc", label: "cancel"},
+	}))
 	return styleModal.Width(w).Render(b.String())
 }
 

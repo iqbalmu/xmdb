@@ -380,6 +380,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.focusPane == 1 {
 			m.activeTab = (m.activeTab + 1) % tabCount
 			if m.activeTab == 0 {
+				m.refreshInfoViewport()
 				return m, loadMetricsCmd(m.runtimeMode, m.selected())
 			}
 			return m, m.startLoadDetail()
@@ -389,6 +390,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.focusPane == 1 {
 			m.activeTab = (m.activeTab + tabCount - 1) % tabCount
 			if m.activeTab == 0 {
+				m.refreshInfoViewport()
 				return m, loadMetricsCmd(m.runtimeMode, m.selected())
 			}
 			return m, m.startLoadDetail()
@@ -398,6 +400,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.focusPane == 1 {
 			m.activeTab = int(msg.String()[0] - '1')
 			if m.activeTab == 0 {
+				m.refreshInfoViewport()
 				return m, loadMetricsCmd(m.runtimeMode, m.selected())
 			}
 			return m, m.startLoadDetail()
@@ -464,6 +467,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.ensureLeftVisible()
 				m.resetRightSubstate()
 				if m.activeTab == 0 {
+					m.refreshInfoViewport()
 					return m, loadMetricsCmd(m.runtimeMode, m.selected())
 				}
 				return m, m.startLoadDetail()
@@ -487,6 +491,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.ensureLeftVisible()
 				m.resetRightSubstate()
 				if m.activeTab == 0 {
+					m.refreshInfoViewport()
 					return m, loadMetricsCmd(m.runtimeMode, m.selected())
 				}
 				return m, m.startLoadDetail()
@@ -691,6 +696,7 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "p":
 		if m.focusPane == 1 && m.activeTab == 0 {
 			m.showPassword = !m.showPassword
+			m.refreshInfoViewport()
 		}
 
 	case "r":

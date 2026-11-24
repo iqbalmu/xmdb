@@ -238,19 +238,25 @@ func renderActivityLogModal(m dashboardModel) string {
 	w := min(100, max(54, m.width-8))
 	var b strings.Builder
 
-	title := lipgloss.NewStyle().Bold(true).Foreground(colorPrimary).Render("Activity & Progress Log")
-	followBadge := styleMutedText.Render(" [follow: off]")
+	title := styleModalTitle.Render("Activity & Progress Log")
+	followBadge := stylePillMuted.Render("PAUSED")
 	if m.activity.follow {
-		followBadge = styleToastOK.Render(" [follow: on]")
+		followBadge = stylePillSuccess.Render("LIVE")
 	}
-	b.WriteString(title + followBadge + "\n")
+	b.WriteString(title + "  " + followBadge + "\n")
 
 	if m.busy != "" {
 		b.WriteString(lipgloss.NewStyle().Foreground(colorWarning).Render("Active: "+m.spinner.View()+" "+m.renderBusySummary()) + "\n")
 	}
 	b.WriteString("\n")
 	b.WriteString(m.activity.vp.View() + "\n\n")
-	b.WriteString(styleMutedText.Render("↑/↓/PgUp/PgDn: scroll • g/G: top/bottom • f: follow • c: clear • a/Esc: close"))
+	b.WriteString(renderKeycapHints([]keyHint{
+		{key: "↑/↓", label: "scroll"},
+		{key: "g/G", label: "top/bottom"},
+		{key: "f", label: "follow"},
+		{key: "c", label: "clear"},
+		{key: "a/Esc", label: "close"},
+	}))
 
 	return styleModal.Width(w).Render(b.String())
 }

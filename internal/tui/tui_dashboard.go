@@ -121,6 +121,7 @@ type dashboardModel struct {
 
 	activeTab    int // 0=Info, 1=Logs, 2=Tables, 3=Query
 	showPassword bool
+	infoVP       viewport.Model
 
 	// Logs tab
 	detailLogs      string
@@ -263,6 +264,7 @@ func newDashboardModel() dashboardModel {
 		savedQueries:        loadSavedQueries(),
 		queryHistIdx:        -1,
 		logsVP:              viewport.New(50, 18),
+		infoVP:              viewport.New(50, 18),
 		tableOverviewVP:     viewport.New(50, 18),
 		tableDetailVP:       viewport.New(50, 18),
 		tableViewDiagram:    true,
@@ -347,15 +349,17 @@ func (m *dashboardModel) syncViewportSizes() {
 	innerW := max(20, rightW-4)
 	innerH := max(5, rightH-5)
 
+	m.infoVP.Width = innerW
+	m.infoVP.Height = max(4, innerH)
 	m.logsVP.Width = innerW
 	m.logsVP.Height = max(4, innerH-1)
 	m.tableOverviewVP.Width = innerW
 	m.tableOverviewVP.Height = max(4, innerH-2)
 	m.tableDetailVP.Width = innerW
 	m.tableDetailVP.Height = max(4, innerH-2)
-	m.queryInput.SetWidth(max(20, innerW-2))
+	m.queryInput.SetWidth(max(20, innerW-4))
 	m.queryVP.Width = innerW
-	m.queryVP.Height = max(4, innerH-8)
+	m.queryVP.Height = max(4, innerH-9)
 }
 
 func (m *dashboardModel) refreshLogsViewport() {
@@ -376,11 +380,12 @@ func (m *dashboardModel) refreshLogsViewport() {
 	for _, line := range rawLines {
 		chunks := wrapLine(line, innerW)
 		for _, c := range chunks {
+			styled := styleLogLine(c)
 			if q != "" && strings.Contains(strings.ToLower(c), q) {
 				m.logMatchLines = append(m.logMatchLines, len(wrapped))
-				c = highlightSearch(c, q)
+				styled = highlightSearch(c, q)
 			}
-			wrapped = append(wrapped, c)
+			wrapped = append(wrapped, styled)
 		}
 	}
 	m.logsVP.SetContent(strings.Join(wrapped, "\n"))
@@ -493,6 +498,9 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = msg.Height
 		m.syncViewportSizes()
 		m.ensureLeftVisible()
+		if m.activeTab == 0 {
+			m.refreshInfoViewport()
+		}
 		if m.activeTab == 1 {
 			m.refreshLogsViewport()
 		}
@@ -534,6 +542,7 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.syncQueryPrompt()
 		cmds := []tea.Cmd{loadDetailCmd(m.runtimeMode, m.selected(), m.activeTab)}
 		if m.activeTab == 0 {
+			m.refreshInfoViewport()
 			cmds = append(cmds, loadMetricsCmd(m.runtimeMode, m.selected()))
 		}
 		return m, tea.Batch(cmds...)
@@ -544,6 +553,9 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.metrics = make(map[string]*dbMetrics)
 			}
 			m.metrics[msg.name] = msg.metrics
+			if m.activeTab == 0 {
+				m.refreshInfoViewport()
+			}
 		}
 		return m, nil
 
@@ -644,6 +656,12 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m dashboardModel) scrollRight(delta int) (tea.Model, tea.Cmd) {
 	switch m.activeTab {
+	case 0:
+		if delta < 0 {
+			m.infoVP.LineUp(-delta)
+		} else {
+			m.infoVP.LineDown(delta)
+		}
 	case 1:
 		if delta < 0 {
 			m.logsVP.LineUp(-delta)

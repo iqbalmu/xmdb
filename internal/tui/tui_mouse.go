@@ -6,6 +6,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 func (m dashboardModel) erdCanvasOrigin() (int, int) {
@@ -141,10 +142,19 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				relX -= leftW + 4
 			}
 			if relX >= 0 {
-				tabIdx := relX / 13
-				if tabIdx >= 0 && tabIdx < tabCount {
-					m.activeTab = tabIdx
-					return m, m.startLoadDetail()
+				tabs := m.tabLabels()
+				posX := 0
+				for i, label := range tabs {
+					w := lipgloss.Width(label) + 2 // Padding(0, 1)
+					if relX >= posX && relX < posX+w {
+						m.activeTab = i
+						if m.activeTab == 0 {
+							m.refreshInfoViewport()
+							return m, loadMetricsCmd(m.runtimeMode, m.selected())
+						}
+						return m, m.startLoadDetail()
+					}
+					posX += w + 1 // " " separator
 				}
 			}
 			return m, nil

@@ -294,48 +294,53 @@ func editDBCmd(runtimeMode, origName, newName, origGroup, newGroup string) tea.C
 func renderSnapshotsModal(st snapshotModalState, width int) string {
 	w := min(76, max(50, width-8))
 	var b strings.Builder
-	b.WriteString(styleModalTitle.Render(fmt.Sprintf("Snapshots — %s", st.dbName)) + "\n\n")
+
+	if st.mode == "confirm-restore" && st.selectedSnap != nil {
+		b.WriteString(styleModalTitleWarning.Render(fmt.Sprintf("Roll Back '%s'", st.dbName)) + "\n\n")
+		b.WriteString(styleWarningText.Render(fmt.Sprintf("Roll back '%s' to snapshot '%s'?", st.dbName, st.selectedSnap.Name)) + "\n\n")
+		b.WriteString(styleMutedText.Render("  • A safety auto-snapshot will be saved first\n\n"))
+		b.WriteString(renderKeycapHints([]keyHint{{key: "y", label: "confirm rollback"}, {key: "n / Esc", label: "cancel"}}))
+		return styleModalWarning.Width(w).Render(b.String())
+	}
+
+	if st.mode == "confirm-delete" && st.selectedSnap != nil {
+		b.WriteString(styleModalTitleDanger.Render(fmt.Sprintf("Delete Snapshot '%s'", st.selectedSnap.Name)) + "\n\n")
+		b.WriteString(styleErrorText.Render("This snapshot file will be permanently deleted.") + "\n")
+		b.WriteString(styleMutedText.Render("  ID: "+st.selectedSnap.ID) + "\n\n")
+		b.WriteString(renderKeycapHints([]keyHint{{key: "y", label: "delete"}, {key: "n / Esc", label: "cancel"}}))
+		return styleModalDanger.Width(w).Render(b.String())
+	}
+
+	b.WriteString(styleModalTitle.Render(fmt.Sprintf("Snapshots — %s", st.dbName)))
 
 	if st.mode == "create" {
-		b.WriteString("Snapshot name (leave empty for timestamp):\n")
+		b.WriteString("\n\nSnapshot name (leave empty for timestamp):\n")
 		b.WriteString(st.input.View() + "\n")
 		if st.errMsg != "" {
 			b.WriteString("\n" + styleErrorText.Render(st.errMsg) + "\n")
 		}
-		b.WriteString("\n" + styleMutedText.Render("Enter: create snapshot  •  Esc: back"))
+		b.WriteString("\n" + renderKeycapHints([]keyHint{{key: "Enter", label: "create"}, {key: "Esc", label: "back"}}))
 		return styleModal.Width(w).Render(b.String())
 	}
 
 	if st.mode == "clone" && st.selectedSnap != nil {
-		b.WriteString(fmt.Sprintf("Clone snapshot '%s' into new database name:\n", st.selectedSnap.Name))
+		b.WriteString(fmt.Sprintf("\n\nClone snapshot '%s' into new database name:\n", st.selectedSnap.Name))
 		b.WriteString(st.input.View() + "\n")
 		if st.errMsg != "" {
 			b.WriteString("\n" + styleErrorText.Render(st.errMsg) + "\n")
 		}
-		b.WriteString("\n" + styleMutedText.Render("Enter: clone from snapshot  •  Esc: back"))
-		return styleModal.Width(w).Render(b.String())
-	}
-
-	if st.mode == "confirm-restore" && st.selectedSnap != nil {
-		b.WriteString(styleWarningText.Render(fmt.Sprintf("Roll back '%s' to snapshot '%s'?", st.dbName, st.selectedSnap.Name)) + "\n")
-		b.WriteString(styleMutedText.Render("A safety auto-snapshot will be saved first.") + "\n\n")
-		b.WriteString(styleMutedText.Render("Press [y] to confirm, any other key to cancel."))
-		return styleModal.Width(w).Render(b.String())
-	}
-
-	if st.mode == "confirm-delete" && st.selectedSnap != nil {
-		b.WriteString(styleErrorText.Render(fmt.Sprintf("Delete snapshot '%s' (%s)?", st.selectedSnap.Name, st.selectedSnap.ID)) + "\n\n")
-		b.WriteString(styleMutedText.Render("Press [y] to confirm, any other key to cancel."))
+		b.WriteString("\n" + renderKeycapHints([]keyHint{{key: "Enter", label: "clone"}, {key: "Esc", label: "back"}}))
 		return styleModal.Width(w).Render(b.String())
 	}
 
 	if st.loading {
-		b.WriteString(styleMutedText.Render("Loading snapshots...") + "\n")
+		b.WriteString("\n\n" + styleMutedText.Render("Loading snapshots...") + "\n")
 	} else if len(st.snaps) == 0 {
-		b.WriteString(styleMutedText.Render("(no snapshots saved yet)") + "\n")
+		b.WriteString("\n\n" + styleMutedText.Render("No snapshots saved yet. Press 'c' to capture one.") + "\n")
 	} else {
-		maxShow := min(len(st.snaps), 10)
-		for i := 0; i < maxShow; i++ {
+		start, end := visibleWindow(len(st.snaps), st.cursor, 10)
+		b.WriteString(scrollWindowIndicator(start, end, len(st.snaps)) + "\n\n")
+		for i := start; i < end; i++ {
 			s := st.snaps[i]
 			tag := "manual"
 			if s.Auto {
@@ -354,7 +359,13 @@ func renderSnapshotsModal(st snapshotModalState, width int) string {
 	if st.errMsg != "" {
 		b.WriteString("\n" + styleErrorText.Render(st.errMsg) + "\n")
 	}
-	b.WriteString("\n" + styleMutedText.Render("c: create  •  Enter/r: rollback  •  C: clone from snap  •  d: delete  •  Esc: close"))
+	b.WriteString("\n" + renderKeycapHints([]keyHint{
+		{key: "c", label: "create"},
+		{key: "Enter/r", label: "rollback"},
+		{key: "C", label: "clone"},
+		{key: "d", label: "delete"},
+		{key: "Esc", label: "close"},
+	}))
 	return styleModal.Width(w).Render(b.String())
 }
 
@@ -373,9 +384,9 @@ func renderDoctorModal(st doctorModalState, width int) string {
 		if !r.RuntimeOK {
 			rtBadge = styleErrorText.Render("✗ unreachable")
 		}
-		healthBadge := styleBadgeRun.Render("HEALTHY")
+		healthBadge := stylePillSuccess.Render("HEALTHY")
 		if !r.Healthy {
-			healthBadge = styleWarningText.Render("ISSUES FOUND")
+			healthBadge = stylePillWarning.Render("ISSUES FOUND")
 		}
 		b.WriteString(fmt.Sprintf("%s %s   %s %s\n", styleLabel.Render("Runtime:"), rtBadge, styleLabel.Render("Overall:"), healthBadge))
 		b.WriteString(fmt.Sprintf("%s %d\n\n", styleLabel.Render("Managed DBs:"), r.DatabasesCount))
@@ -401,11 +412,12 @@ func renderDoctorModal(st doctorModalState, width int) string {
 		}
 	}
 
-	hint := "r: re-scan  •  Esc: close"
+	hints := []keyHint{}
 	if st.report != nil && st.report.HasFixableIssues() {
-		hint = "F: quick-fix orphans & stale states  •  " + hint
+		hints = append(hints, keyHint{key: "F", label: "quick-fix"})
 	}
-	b.WriteString("\n" + styleMutedText.Render(hint))
+	hints = append(hints, keyHint{key: "r", label: "re-scan"}, keyHint{key: "Esc", label: "close"})
+	b.WriteString("\n" + renderKeycapHints(hints))
 	return styleModal.Width(w).Render(b.String())
 }
 
@@ -413,8 +425,8 @@ func renderEditDBModal(st editDBModalState, width int) string {
 	w := min(62, max(44, width-8))
 	var b strings.Builder
 	b.WriteString(styleModalTitle.Render(fmt.Sprintf("Edit Database '%s'", st.origName)) + "\n\n")
-	nameLbl := "Name:"
-	grpLbl := "Group:"
+	nameLbl := styleMutedText.Render("  Name:")
+	grpLbl := styleMutedText.Render("  Group:")
 	if st.focusField == 0 {
 		nameLbl = lipgloss.NewStyle().Bold(true).Foreground(colorPrimary).Render("▸ Name:")
 	} else {
@@ -425,7 +437,11 @@ func renderEditDBModal(st editDBModalState, width int) string {
 	if st.errMsg != "" {
 		b.WriteString("\n" + styleErrorText.Render(st.errMsg) + "\n")
 	}
-	b.WriteString("\n" + styleMutedText.Render("Tab: switch field  •  Enter: save  •  Esc: cancel"))
+	b.WriteString("\n" + renderKeycapHints([]keyHint{
+		{key: "Tab", label: "switch field"},
+		{key: "Enter", label: "save"},
+		{key: "Esc", label: "cancel"},
+	}))
 	return styleModal.Width(w).Render(b.String())
 }
 
@@ -434,7 +450,11 @@ func renderRowInspectModal(st rowInspectModalState, width int) string {
 	var b strings.Builder
 	b.WriteString(styleModalTitle.Render(st.title) + "\n\n")
 	b.WriteString(st.vp.View() + "\n\n")
-	b.WriteString(styleMutedText.Render("↑/↓: scroll  •  c: copy JSON  •  Esc: close"))
+	b.WriteString(renderKeycapHints([]keyHint{
+		{key: "↑/↓", label: "scroll"},
+		{key: "c", label: "copy JSON"},
+		{key: "Esc", label: "close"},
+	}))
 	return styleModal.Width(w).Render(b.String())
 }
 
@@ -447,19 +467,20 @@ func renderSaveQueryModal(st saveQueryModalState, width int) string {
 	if st.errMsg != "" {
 		b.WriteString("\n" + styleErrorText.Render(st.errMsg) + "\n")
 	}
-	b.WriteString("\n" + styleMutedText.Render("Enter: save  •  Esc: cancel"))
+	b.WriteString("\n" + renderKeycapHints([]keyHint{{key: "Enter", label: "save"}, {key: "Esc", label: "cancel"}}))
 	return styleModal.Width(w).Render(b.String())
 }
 
 func renderSnippetsModal(st snippetsModalState, width int) string {
 	w := min(76, max(48, width-8))
 	var b strings.Builder
-	b.WriteString(styleModalTitle.Render("Saved Queries & Snippets") + "\n\n")
+	b.WriteString(styleModalTitle.Render("Saved Queries & Snippets"))
 	if len(st.items) == 0 {
-		b.WriteString(styleMutedText.Render("(no saved snippets yet — press Ctrl+S in Query tab to save one)") + "\n")
+		b.WriteString("\n\n" + styleMutedText.Render("No saved snippets yet. Press Ctrl+S in Query tab to save one.") + "\n")
 	} else {
-		maxShow := min(len(st.items), 8)
-		for i := 0; i < maxShow; i++ {
+		start, end := visibleWindow(len(st.items), st.cursor, 8)
+		b.WriteString(scrollWindowIndicator(start, end, len(st.items)) + "\n\n")
+		for i := start; i < end; i++ {
 			q := st.items[i]
 			preview := strings.ReplaceAll(strings.TrimSpace(q.Query), "\n", " ")
 			if len(preview) > 40 {
@@ -473,34 +494,51 @@ func renderSnippetsModal(st snippetsModalState, width int) string {
 			}
 		}
 		if st.cursor >= 0 && st.cursor < len(st.items) {
-			b.WriteString("\n" + lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render("Preview:") + "\n")
+			b.WriteString("\n" + styleSectionTitle.Render("Preview:") + "\n")
 			b.WriteString(highlightSQL(st.items[st.cursor].Query) + "\n")
 		}
 	}
-	b.WriteString("\n" + styleMutedText.Render("↑/↓: select  •  Enter: load into editor  •  d: delete  •  Esc: close"))
+	b.WriteString("\n" + renderKeycapHints([]keyHint{
+		{key: "↑/↓", label: "select"},
+		{key: "Enter", label: "load"},
+		{key: "d", label: "delete"},
+		{key: "Esc", label: "close"},
+	}))
 	return styleModal.Width(w).Render(b.String())
 }
 
 func renderPaletteModal(st paletteModalState, width int) string {
 	w := min(68, max(46, width-8))
 	var b strings.Builder
-	b.WriteString(styleModalTitle.Render("Command Palette") + "\n\n")
+	start, end := visibleWindow(len(st.filtered), st.cursor, 10)
+	b.WriteString(styleModalTitle.Render("Command Palette") + scrollWindowIndicator(start, end, len(st.filtered)) + "\n\n")
 	b.WriteString(st.input.View() + "\n\n")
 	if len(st.filtered) == 0 {
 		b.WriteString(styleMutedText.Render("(no matching commands)") + "\n")
 	} else {
-		maxShow := min(len(st.filtered), 10)
-		for i := 0; i < maxShow; i++ {
+		innerW := max(30, w-6)
+		for i := start; i < end; i++ {
 			a := st.filtered[i]
-			hint := styleMutedText.Render("[" + a.hint + "]")
+			labelW := max(16, innerW-lipgloss.Width(a.hint)-6)
+			label := a.label
+			if lipgloss.Width(label) > labelW {
+				label = label[:max(1, labelW-1)] + "…"
+			}
+			gap := max(1, innerW-lipgloss.Width(label)-lipgloss.Width(a.hint)-4)
 			if i == st.cursor {
-				b.WriteString(styleSelectedRow.Width(w-6).Render(fmt.Sprintf("▸ %-44s [%s]", a.label, a.hint)) + "\n")
+				row := "▸ " + label + strings.Repeat(" ", gap) + "[" + a.hint + "]"
+				b.WriteString(styleSelectedRow.Width(innerW).Render(row) + "\n")
 			} else {
-				b.WriteString(fmt.Sprintf("  %-44s %s\n", a.label, hint))
+				hint := styleMutedText.Render("[" + a.hint + "]")
+				b.WriteString("  " + label + strings.Repeat(" ", gap) + hint + "\n")
 			}
 		}
 	}
-	b.WriteString("\n" + styleMutedText.Render("↑/↓: select  •  Enter: execute  •  Esc: close"))
+	b.WriteString("\n" + renderKeycapHints([]keyHint{
+		{key: "↑/↓", label: "select"},
+		{key: "Enter", label: "execute"},
+		{key: "Esc", label: "close"},
+	}))
 	return styleModal.Width(w).Render(b.String())
 }
 

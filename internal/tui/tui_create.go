@@ -19,12 +19,15 @@ const (
 	createOptionGlobalGroup   = "Global (no group)"
 	createOptionNewGroup      = "New group..."
 	createOptionNoPreset      = "None (standard)"
+	createOptionQuickMode     = "Quick Create (default version, auto free port & credentials)"
+	createOptionCustomMode    = "Customize step-by-step (version, port, group, password, seed)"
 )
 
 const (
 	stepName = iota
 	stepProvider
 	stepPreset
+	stepSetupMode
 	stepVersion
 	stepPort
 	stepGroup
@@ -40,9 +43,10 @@ const (
 type createModel struct {
 	stateMgr *state.Manager
 
-	step int
-	done bool
-	quit bool
+	step      int
+	quickMode bool
+	done      bool
+	quit      bool
 
 	// Collected values
 	dbName       string
@@ -76,12 +80,13 @@ func newCreateModel(stateMgr *state.Manager) createModel {
 	ti.Width = 40
 
 	m := createModel{
-		stateMgr: stateMgr,
-		step:     stepName,
-		provider: utils.ProviderMySQL,
-		username: service.DefaultUsername,
-		input:    ti,
-		width:    72,
+		stateMgr:   stateMgr,
+		step:       stepName,
+		provider:   utils.ProviderMySQL,
+		createUser: true,
+		username:   service.DefaultUsername,
+		input:      ti,
+		width:      72,
 	}
 	m.prepareStep()
 	return m
@@ -117,6 +122,12 @@ func (m *createModel) prepareStep() {
 				m.cursor = i
 				break
 			}
+		}
+
+	case stepSetupMode:
+		m.options = []string{createOptionQuickMode, createOptionCustomMode}
+		if !m.quickMode && m.version != "" {
+			m.cursor = 1
 		}
 
 	case stepVersion:
@@ -179,7 +190,7 @@ func (m *createModel) prepareStep() {
 
 	case stepAskUser:
 		m.options = []string{"Yes (recommended)", "No (root/admin only)"}
-		if !m.createUser && m.username == "" {
+		if !m.createUser {
 			m.cursor = 1
 		}
 
@@ -201,6 +212,39 @@ func (m *createModel) prepareStep() {
 		m.input.SetValue(m.seedPath)
 		m.input.Focus()
 	}
+}
+
+func (m *createModel) applyQuickDefaults() error {
+	prov, _ := providers.For(m.provider)
+	defVer := providers.DefaultMySQLVersion
+	defPort := providers.DefaultMySQLPort
+	if prov != nil {
+		defVer = prov.GetDefaultVersion()
+		defPort = prov.GetDefaultPort()
+	}
+	m.version = defVer
+	m.port = service.NextFreePort(m.stateMgr, defPort)
+	m.group = ""
+	rootPass, err := utils.GeneratePassword(utils.DefaultPasswordLength)
+	if err != nil {
+		return err
+	}
+	m.rootPassword = rootPass
+	if m.isSQLProvider() {
+		userPass, err := utils.GeneratePassword(utils.DefaultPasswordLength)
+		if err != nil {
+			return err
+		}
+		m.createUser = true
+		m.username = service.DefaultUsername
+		m.userPassword = userPass
+	} else {
+		m.createUser = false
+		m.username = ""
+		m.userPassword = ""
+	}
+	m.seedPath = ""
+	return nil
 }
 
 func (m createModel) Init() tea.Cmd {
@@ -228,15 +272,33 @@ func (m createModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.quit = true
 				return m, tea.Quit
 			}
-			m.step--
-			if m.step == stepSeed && !m.isSQLProvider() {
-				m.step = stepRootPassword
-			}
-			if (m.step == stepUserPassword || m.step == stepUsername) && !m.createUser {
-				m.step = stepAskUser
-			}
-			if m.step == stepPreset && len(providers.KnownPresets(m.provider)) == 0 {
+			switch m.step {
+			case stepReview:
+				if m.quickMode {
+					m.step = stepSetupMode
+				} else if !m.isSQLProvider() {
+					m.step = stepRootPassword
+				} else {
+					m.step = stepSeed
+				}
+			case stepVersion:
+				m.step = stepSetupMode
+			case stepSetupMode:
+				if len(providers.KnownPresets(m.provider)) > 0 {
+					m.step = stepPreset
+				} else {
+					m.step = stepProvider
+				}
+			case stepPreset:
 				m.step = stepProvider
+			case stepSeed:
+				if !m.createUser {
+					m.step = stepAskUser
+				} else {
+					m.step = stepUserPassword
+				}
+			default:
+				m.step--
 			}
 			m.prepareStep()
 			return m, nil
@@ -279,7 +341,7 @@ func (m createModel) isSelectStep() bool {
 		return false
 	}
 	switch m.step {
-	case stepProvider, stepPreset, stepVersion, stepGroup, stepAskUser:
+	case stepProvider, stepPreset, stepSetupMode, stepVersion, stepGroup, stepAskUser:
 		return true
 	}
 	return false
@@ -310,7 +372,7 @@ func (m createModel) handleEnter() (tea.Model, tea.Cmd) {
 		if len(providers.KnownPresets(m.provider)) > 0 {
 			m.step = stepPreset
 		} else {
-			m.step = stepVersion
+			m.step = stepSetupMode
 		}
 		m.prepareStep()
 
@@ -321,6 +383,21 @@ func (m createModel) handleEnter() (tea.Model, tea.Cmd) {
 		} else {
 			m.preset = chosen
 		}
+		m.step = stepSetupMode
+		m.prepareStep()
+
+	case stepSetupMode:
+		if m.cursor == 0 {
+			if err := m.applyQuickDefaults(); err != nil {
+				m.validationErr = err.Error()
+				return m, nil
+			}
+			m.quickMode = true
+			m.step = stepReview
+			m.prepareStep()
+			return m, nil
+		}
+		m.quickMode = false
 		m.step = stepVersion
 		m.prepareStep()
 
@@ -478,26 +555,52 @@ func (m createModel) View() string {
 	if m.done || m.quit {
 		return ""
 	}
-	boxWidth := 68
+	boxWidth := 70
 	if m.width > 4 && m.width-4 < boxWidth {
 		boxWidth = m.width - 4
 	}
 	return styleModal.Width(boxWidth).Render(m.ViewContent(boxWidth-6)) + "\n"
 }
 
+func (m createModel) activeSteps() []int {
+	steps := []int{stepName, stepProvider}
+	if len(providers.KnownPresets(m.provider)) > 0 {
+		steps = append(steps, stepPreset)
+	}
+	steps = append(steps, stepSetupMode)
+	if m.quickMode && m.step == stepReview {
+		steps = append(steps, stepReview)
+		return steps
+	}
+	if m.step <= stepSetupMode {
+		// Before the user decides Quick vs Customize, show the concise Quick path count
+		// if hovering Quick Create, or full custom count if hovering Customize.
+		if m.step == stepSetupMode && m.cursor == 0 {
+			steps = append(steps, stepReview)
+			return steps
+		}
+	}
+	steps = append(steps, stepVersion, stepPort, stepGroup, stepRootPassword)
+	if m.isSQLProvider() {
+		steps = append(steps, stepAskUser)
+		if m.createUser || m.step < stepAskUser {
+			steps = append(steps, stepUsername, stepUserPassword)
+		}
+		steps = append(steps, stepSeed)
+	}
+	steps = append(steps, stepReview)
+	return steps
+}
+
 func (m createModel) stepProgress() (int, int) {
-	total := 9
-	if m.createUser {
-		total = 11
+	steps := m.activeSteps()
+	total := len(steps)
+	for i, s := range steps {
+		if s == m.step {
+			return i + 1, total
+		}
 	}
-	cur := m.step + 1
-	if !m.createUser && m.step >= stepSeed {
-		cur -= 2
-	}
-	if cur > total {
-		cur = total
-	}
-	return cur, total
+	return min(m.step+1, total), total
 }
 
 func (m createModel) renderSummaryGrid(innerWidth int) string {
@@ -522,9 +625,9 @@ func (m createModel) renderSummaryGrid(innerWidth int) string {
 		pairs = append(pairs, [2]string{"Group", service.GroupLabel(m.group)})
 	}
 	if m.step > stepRootPassword {
-		pairs = append(pairs, [2]string{"Root Pass", "••••••••"})
+		pairs = append(pairs, [2]string{"Root Pass", "auto-generated"})
 	}
-	if m.step > stepAskUser {
+	if m.step > stepAskUser && m.isSQLProvider() {
 		if m.createUser {
 			u := m.username
 			if u == "" {
@@ -535,7 +638,7 @@ func (m createModel) renderSummaryGrid(innerWidth int) string {
 			pairs = append(pairs, [2]string{"Dev User", "(none)"})
 		}
 	}
-	if m.step > stepSeed {
+	if m.step > stepSeed && m.isSQLProvider() {
 		seedLabel := "(none)"
 		if m.seedPath != "" {
 			seedLabel = m.seedPath
@@ -547,8 +650,8 @@ func (m createModel) renderSummaryGrid(innerWidth int) string {
 	}
 
 	colW := max(22, innerWidth/2-1)
-	keyStyle := lipgloss.NewStyle().Foreground(colorMuted).Width(10)
-	valStyle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15"))
+	keyStyle := lipgloss.NewStyle().Foreground(colorMuted).Width(11)
+	valStyle := lipgloss.NewStyle().Bold(true).Foreground(colorBright)
 
 	var rows []string
 	for i := 0; i < len(pairs); i += 2 {
@@ -560,10 +663,7 @@ func (m createModel) renderSummaryGrid(innerWidth int) string {
 		rows = append(rows, lipgloss.JoinHorizontal(lipgloss.Top, left, right))
 	}
 
-	card := lipgloss.NewStyle().
-		Border(lipgloss.NormalBorder()).
-		BorderForeground(colorSubtle).
-		Padding(0, 1).
+	card := styleSectionCard.
 		Width(max(30, innerWidth-2)).
 		Render(strings.Join(rows, "\n"))
 	return card
@@ -580,9 +680,13 @@ func (m createModel) ViewContent(innerWidth int) string {
 	}
 
 	cur, total := m.stepProgress()
-	dots := strings.Repeat("●", cur) + strings.Repeat("○", max(0, total-cur))
-	stepBadge := styleMutedText.Render(fmt.Sprintf("Step %d/%d  %s", cur, total, dots))
+	filled := lipgloss.NewStyle().Foreground(colorPrimary).Render(strings.Repeat("●", cur))
+	empty := styleMutedText.Render(strings.Repeat("○", max(0, total-cur)))
+	stepBadge := styleMutedText.Render(fmt.Sprintf("Step %d/%d ", cur, total)) + filled + empty
 	title := styleModalTitle.Render("Create New Database")
+	if m.quickMode && m.step == stepReview {
+		title += "  " + stylePillSuccess.Render("QUICK")
+	}
 	gap := max(2, innerWidth-lipgloss.Width(title)-lipgloss.Width(stepBadge))
 
 	var b strings.Builder
@@ -598,6 +702,21 @@ func (m createModel) ViewContent(innerWidth int) string {
 	if m.step == stepReview {
 		b.WriteString("\n" + styleBadgeRun.Render("Ready to provision container and initialize database.") + "\n")
 	} else {
+		if m.step == stepSetupMode {
+			prov, _ := providers.For(m.provider)
+			defVer := providers.DefaultMySQLVersion
+			defPort := providers.DefaultMySQLPort
+			if prov != nil {
+				defVer = prov.GetDefaultVersion()
+				defPort = prov.GetDefaultPort()
+			}
+			freePort := service.NextFreePort(m.stateMgr, defPort)
+			preview := fmt.Sprintf("  Defaults: %s %s • port %d • global group • auto password", m.provider, defVer, freePort)
+			if m.isSQLProvider() {
+				preview += " • dev_user"
+			}
+			b.WriteString(styleMutedText.Render(preview) + "\n")
+		}
 		if len(m.portHints) > 0 {
 			b.WriteString("\n")
 			for _, line := range m.portHints {
@@ -623,13 +742,19 @@ func (m createModel) ViewContent(innerWidth int) string {
 		b.WriteString("\n" + styleErrorText.Render("✗ "+m.validationErr) + "\n")
 	}
 
-	help := "Enter: confirm  •  Esc: back/cancel"
+	var hints []keyHint
 	if m.step == stepReview {
-		help = "Enter: create database  •  Esc: back"
+		hints = []keyHint{{key: "Enter", label: "create database"}, {key: "Esc", label: "back"}}
 	} else if m.isSelectStep() {
-		help = "↑/↓: select  •  " + help
+		hints = []keyHint{{key: "↑/↓", label: "select"}, {key: "Enter", label: "confirm"}, {key: "Esc", label: "back"}}
+	} else {
+		backLabel := "back"
+		if m.step == stepName && !m.customMode {
+			backLabel = "cancel"
+		}
+		hints = []keyHint{{key: "Enter", label: "confirm"}, {key: "Esc", label: backLabel}}
 	}
-	b.WriteString("\n" + styleMutedText.Render(help))
+	b.WriteString("\n" + renderKeycapHints(hints))
 
 	return b.String()
 }
@@ -642,6 +767,8 @@ func (m createModel) stepPromptTitle() string {
 		return "Select database provider:"
 	case stepPreset:
 		return fmt.Sprintf("Select %s preset (optional):", m.provider)
+	case stepSetupMode:
+		return "How would you like to configure this database?"
 	case stepVersion:
 		if m.customMode {
 			return fmt.Sprintf("Enter custom %s Docker tag:", m.provider)
