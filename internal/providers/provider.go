@@ -126,9 +126,7 @@ type KVProvider interface {
 // DocumentProvider is implemented by document engines (MongoDB).
 type DocumentProvider interface {
 	Provider
-	ListCollectionsCommand(cfg *DBConfig) []string
 	SampleCollectionCommand(cfg *DBConfig, collection string, limit, skip int, filterJSON string) []string
-	EvalQueryCommand(cfg *DBConfig, expr string) []string
 }
 
 // AsSQL returns the SQLProvider capability if p supports relational SQL access.

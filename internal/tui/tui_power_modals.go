@@ -53,9 +53,10 @@ func newSnapshotModalState(dbName string) snapshotModalState {
 }
 
 type doctorModalState struct {
-	report  *service.DoctorReport
-	errMsg  string
-	loading bool
+	report     *service.DoctorReport
+	errMsg     string
+	loading    bool
+	confirmFix bool
 }
 
 const (
@@ -454,7 +455,11 @@ func renderDoctorModal(st doctorModalState, width int) string {
 
 	hints := []keyHint{}
 	if st.report != nil && st.report.HasFixableIssues() {
-		hints = append(hints, keyHint{key: "F", label: "quick-fix"})
+		if st.confirmFix {
+			hints = append(hints, keyHint{key: "F", label: "CONFIRM remove orphans"})
+		} else {
+			hints = append(hints, keyHint{key: "F", label: "quick-fix"})
+		}
 	}
 	hints = append(hints, keyHint{key: "r", label: "re-scan"}, keyHint{key: "Esc", label: "close"})
 	b.WriteString("\n" + renderKeycapHints(hints))
@@ -746,14 +751,21 @@ func (m dashboardModel) updatePowerModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 		switch msg.String() {
 		case "esc", "q":
 			m.modal = modalNone
+			m.doctorState.confirmFix = false
 			return m, nil
 		case "r":
 			m.doctorState.loading = true
+			m.doctorState.confirmFix = false
 			return m, runDoctorCmd(m.runtimeMode)
 		case "F":
 			if m.doctorState.report != nil && m.doctorState.report.HasFixableIssues() {
+				if !m.doctorState.confirmFix {
+					m.doctorState.confirmFix = true
+					return m, nil
+				}
 				report := m.doctorState.report
 				m.modal = modalNone
+				m.doctorState.confirmFix = false
 				m.busy = "Applying doctor fixes..."
 				return m, tea.Batch(m.spinner.Tick, fixDoctorCmd(m.runtimeMode, report))
 			}

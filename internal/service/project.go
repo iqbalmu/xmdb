@@ -89,6 +89,9 @@ func UpProject(ctx context.Context, runtimeMode, manifestPath string, opts UpOpt
 			if err != nil {
 				return results, "", err
 			}
+			if err := checkManifestOwnership(manifest, instName, dbState); err != nil {
+				return results, "", err
+			}
 			running, _ := dockerMgr.IsContainerRunning(ctx, dbState.ContainerID, dbState.ContainerName)
 			action := "running"
 			if !running {
@@ -263,6 +266,9 @@ func DownProject(ctx context.Context, runtimeMode, manifestPath string, opts Dow
 		if err != nil {
 			return results, err
 		}
+		if err := checkManifestOwnership(manifest, instName, dbState); err != nil {
+			return results, err
+		}
 
 		running, _ := dockerMgr.IsContainerRunning(ctx, dbState.ContainerID, dbState.ContainerName)
 		if opts.Remove {
@@ -329,6 +335,9 @@ func ResolveProjectEnv(manifestPath string) (map[string]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("database '%s' (from manifest key '%s') is not provisioned yet; run `xmdb up` first", instName, key)
 		}
+		if err := checkManifestOwnership(manifest, instName, dbState); err != nil {
+			return nil, err
+		}
 		prov, err := providers.For(dbState.Provider)
 		if err != nil {
 			return nil, err
@@ -338,6 +347,22 @@ func ResolveProjectEnv(manifestPath string) (map[string]string, error) {
 		}
 	}
 	return merged, nil
+}
+
+// checkManifestOwnership refuses to operate on an existing instance whose
+// recorded owner differs from the acting manifest, so a cloned repository
+// cannot stop, remove, reseed, or export the credentials of a database
+// another project created. Legacy state records without a Project fall back
+// to Group; entries with neither are treated as unowned.
+func checkManifestOwnership(m *project.Manifest, instName string, dbState *state.Database) error {
+	owner := strings.TrimSpace(dbState.Project)
+	if owner == "" {
+		owner = strings.TrimSpace(dbState.Group)
+	}
+	if owner != "" && owner != strings.TrimSpace(m.Project) {
+		return fmt.Errorf("instance '%s' belongs to project '%s', not '%s'; refusing to operate on it from this manifest", instName, owner, m.Project)
+	}
+	return nil
 }
 
 // ResolveDatabaseEnv resolves the default env map for a single managed database.

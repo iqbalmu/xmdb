@@ -74,7 +74,7 @@ func SeedDatabase(ctx context.Context, runtimeMode, dbName, seedPath string, onP
 		if onProgress != nil {
 			onProgress(msg)
 		}
-		if _, _, _, err := RestoreDatabaseWithOptions(ctx, runtimeMode, dbName, file, RestoreOptions{NoSnapshot: true}, io.Discard); err != nil {
+		if _, _, _, err := RestoreDatabaseWithOptions(ctx, runtimeMode, dbName, file, RestoreOptions{}, io.Discard); err != nil {
 			return i, fmt.Errorf("seeding %s: %w", filepath.Base(file), err)
 		}
 		progress.Done(ctx, fmt.Sprintf("Seeded %s (%d/%d)", filepath.Base(file), i+1, len(files)))

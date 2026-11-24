@@ -1,9 +1,6 @@
 package commands
 
 import (
-	"fmt"
-
-	"github.com/fatih/color"
 	"github.com/iqbalmu/xmdb/internal/commands/provider"
 	"github.com/iqbalmu/xmdb/internal/commands/table"
 	"github.com/spf13/cobra"
@@ -63,50 +60,4 @@ func init() {
 	rootCmd.AddCommand(connectCmd)
 	rootCmd.AddCommand(doctorCmd)
 	rootCmd.AddCommand(updateCmd)
-}
-
-func showOverview() {
-	titleColor := color.New(color.FgCyan, color.Bold)
-	subtitleColor := color.New(color.FgWhite)
-	commandColor := color.New(color.FgGreen)
-
-	titleColor.Println("\n╔═══════════════════════════════════════════════════════╗")
-	titleColor.Println("║          xmdb - Database Management CLI               ║")
-	titleColor.Println("╚═══════════════════════════════════════════════════════╝")
-
-	subtitleColor.Println("\nManage your development databases with ease!")
-	subtitleColor.Println("Supports: MySQL, PostgreSQL")
-
-	fmt.Println("\nCommon Commands:")
-	commandColor.Print("  xmdb version")
-	fmt.Println("              Show version information")
-
-	commandColor.Print("  xmdb status")
-	fmt.Println("               Show status of all databases")
-
-	commandColor.Print("  xmdb provider list")
-	fmt.Println("         List available database providers")
-
-	commandColor.Print("  xmdb create <name>")
-	fmt.Println("           Create a new database")
-
-	commandColor.Print("  xmdb list")
-	fmt.Println("                  List all managed databases")
-
-	commandColor.Print("  xmdb start <name>")
-	fmt.Println("           Start a database")
-
-	commandColor.Print("  xmdb stop <name>")
-	fmt.Println("            Stop a database")
-
-	commandColor.Print("  xmdb connect <name>")
-	fmt.Println("          Show connection information")
-
-	fmt.Println("\nQuick Start:")
-	fmt.Println("  1. xmdb create mydb --provider mysql")
-	fmt.Println("  2. xmdb connect mydb")
-	fmt.Println("  3. xmdb table list mydb")
-
-	fmt.Println("\nFor more information, run: xmdb --help")
-	fmt.Println()
 }

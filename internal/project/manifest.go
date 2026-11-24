@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -106,7 +107,10 @@ func (m *Manifest) Save(path string) error {
 	return nil
 }
 
-// Validate checks manifest structure, provider names, and uniqueness of instance names.
+// Validate checks manifest structure, provider names, and uniqueness of
+// instance names, and confines repo-controlled fields (instance names,
+// env_file, env keys) so a cloned manifest cannot reach outside the project
+// or the operator's environment.
 func (m *Manifest) Validate() error {
 	if m.Version == 0 {
 		m.Version = CurrentVersion
@@ -117,6 +121,9 @@ func (m *Manifest) Validate() error {
 	m.Project = strings.TrimSpace(m.Project)
 	if m.Project == "" {
 		return fmt.Errorf("project name is required")
+	}
+	if err := validateEnvFile(m.EnvFile); err != nil {
+		return err
 	}
 	if len(m.Databases) == 0 {
 		return fmt.Errorf("at least one database entry is required under 'databases'")
@@ -139,10 +146,79 @@ func (m *Manifest) Validate() error {
 			return fmt.Errorf("database '%s': invalid port %d", key, spec.Port)
 		}
 		instName := m.ResolveInstanceName(key)
+		if !ValidInstanceName(instName) {
+			return fmt.Errorf("database '%s': instance name '%s' must match %s", key, instName, instanceNamePattern)
+		}
 		if prevKey, dup := seenNames[instName]; dup {
 			return fmt.Errorf("databases '%s' and '%s' resolve to the same instance name '%s'", prevKey, key, instName)
 		}
 		seenNames[instName] = key
+		for envKey := range spec.Env {
+			if err := validateEnvKey(envKey); err != nil {
+				return fmt.Errorf("database '%s': %w", key, err)
+			}
+		}
+	}
+	return nil
+}
+
+// instanceNamePattern is the charset every database name must satisfy, from
+// the interactive DBNameValidator (internal/service). It rejects path
+// separators and leading dots, so names stay single path segments.
+const instanceNamePattern = `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,49}$`
+
+var instanceNameRe = regexp.MustCompile(instanceNamePattern)
+
+// ValidInstanceName reports whether name is a safe single-segment xmdb
+// instance name.
+func ValidInstanceName(name string) bool {
+	return instanceNameRe.MatchString(name)
+}
+
+// forbiddenEnvPrefixes and forbiddenEnvKeys protect the host child spawned by
+// `xmdb run`: manifest env entries are appended after the inherited
+// environment, so any of these would override or introduce an
+// execution-sensitive variable for an operator-chosen command.
+var forbiddenEnvPrefixes = []string{"LD_", "DYLD_", "GLIBC_", "XMDB_"}
+
+var forbiddenEnvKeys = map[string]struct{}{
+	"PATH": {}, "HOME": {}, "SHELL": {}, "IFS": {}, "ENV": {}, "BASH_ENV": {},
+	"BASHOPTS": {}, "SHELLOPTS": {}, "NODE_OPTIONS": {}, "NODE_PATH": {},
+	"PYTHONPATH": {}, "PYTHONHOME": {}, "PERL5OPT": {}, "PERL5LIB": {},
+	"RUBYOPT": {}, "RUBYLIB": {}, "GIT_SSH_COMMAND": {}, "GIT_EDITOR": {},
+	"SSH_ASKPASS": {}, "SSH_AUTH_SOCK": {}, "EDITOR": {}, "VISUAL": {},
+}
+
+func validateEnvKey(key string) error {
+	if !envKeyRe.MatchString(key) {
+		return fmt.Errorf("env key %q must match ^[A-Za-z_][A-Za-z0-9_]*$", key)
+	}
+	if _, bad := forbiddenEnvKeys[key]; bad {
+		return fmt.Errorf("env key %q may not be set from a manifest", key)
+	}
+	for _, p := range forbiddenEnvPrefixes {
+		if strings.HasPrefix(key, p) {
+			return fmt.Errorf("env key %q may not be set from a manifest (prefix %q)", key, p)
+		}
+	}
+	return nil
+}
+
+var envKeyRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// validateEnvFile confines the manifest-declared env sync target to a
+// relative path inside the project directory.
+func validateEnvFile(envFile string) error {
+	ef := strings.TrimSpace(envFile)
+	if ef == "" {
+		return nil
+	}
+	if filepath.IsAbs(ef) {
+		return fmt.Errorf("env_file %q must be a relative path inside the project directory", ef)
+	}
+	clean := filepath.Clean(ef)
+	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("env_file %q cannot escape the project directory", ef)
 	}
 	return nil
 }

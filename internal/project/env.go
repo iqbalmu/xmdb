@@ -107,11 +107,15 @@ func formatEnvValue(val string) string {
 	if val == "" {
 		return ""
 	}
-	needsQuote := strings.ContainsAny(val, " \t\n\r#\"'")
+	// Quote anything a shell or dotenv parser could interpret beyond a plain
+	// assignment: whitespace, comments, quotes, and command substitution.
+	// bash runs $(...) and `...` even inside double quotes on assignment, so
+	// those characters force quoting and are backslash-escaped.
+	needsQuote := strings.ContainsAny(val, " \t\n\r#\"'$`")
 	if !needsQuote {
 		return val
 	}
-	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`).Replace(val)
+	escaped := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "$", `\$`, "`", "\\`").Replace(val)
 	return `"` + escaped + `"`
 }
 

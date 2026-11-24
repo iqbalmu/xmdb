@@ -3,9 +3,11 @@ package commands
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/AlecAivazis/survey/v2"
 	"github.com/fatih/color"
+	"github.com/iqbalmu/xmdb/internal/project"
 	"github.com/iqbalmu/xmdb/internal/service"
 	"github.com/spf13/cobra"
 )
@@ -38,9 +40,13 @@ func runDown() error {
 	}
 
 	if downRemove && !downForce {
+		targets, terr := manifestInstanceNames(manifestPath)
+		if terr != nil {
+			return terr
+		}
 		var confirm bool
 		prompt := &survey.Confirm{
-			Message: color.RedString("WARNING: This will permanently remove all containers and volumes in %s. Continue?", manifestPath),
+			Message: color.RedString("WARNING: This will permanently remove the containers and volumes of %s:\n  %s\nContinue?", manifestPath, strings.Join(targets, ", ")),
 			Default: false,
 		}
 		if err := survey.AskOne(prompt, &confirm); err != nil {
@@ -75,4 +81,18 @@ func runDown() error {
 	}
 	fmt.Println()
 	return nil
+}
+
+// manifestInstanceNames lists the instance names a manifest resolves to, so
+// the --remove confirmation shows exactly which databases will be destroyed.
+func manifestInstanceNames(manifestPath string) ([]string, error) {
+	manifest, _, err := project.Load(manifestPath)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(manifest.Databases))
+	for _, key := range manifest.SortedKeys() {
+		names = append(names, manifest.ResolveInstanceName(key))
+	}
+	return names, nil
 }

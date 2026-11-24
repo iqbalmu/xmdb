@@ -196,11 +196,6 @@ func (m *MongoDBProvider) CloneRestoreCommand(cfg *DBConfig) []string {
 	return m.RestoreCommand(cfg)
 }
 
-func (m *MongoDBProvider) ListCollectionsCommand(cfg *DBConfig) []string {
-	js := `JSON.stringify(db.getCollectionNames().map(n => ({name: n, count: db.getCollection(n).estimatedDocumentCount()})))`
-	return []string{"mongosh", "--quiet", mongoContainerURI(cfg), "--eval", js}
-}
-
 func (m *MongoDBProvider) SampleCollectionCommand(cfg *DBConfig, collection string, limit, skip int, filterJSON string) []string {
 	if limit <= 0 {
 		limit = 25
@@ -217,8 +212,4 @@ func (m *MongoDBProvider) SampleCollectionCommand(cfg *DBConfig, collection stri
 		collection, filter, skip, limit,
 	)
 	return []string{"mongosh", "--quiet", mongoContainerURI(cfg), "--eval", js}
-}
-
-func (m *MongoDBProvider) EvalQueryCommand(cfg *DBConfig, expr string) []string {
-	return []string{"mongosh", "--quiet", mongoContainerURI(cfg), "--eval", expr}
 }

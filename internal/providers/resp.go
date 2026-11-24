@@ -563,7 +563,24 @@ func (c *respClient) doRaw(args [][]byte) (respValue, error) {
 	return val, nil
 }
 
+// RESP parsing limits: a hostile or corrupted server must produce an error,
+// never a panic, a stack overflow, or unbounded allocation. Mirrors the
+// length bound the Mongo wire client already enforces.
+const (
+	respMaxBulkLen  = 64 << 20 // 64 MiB, above any legitimate single value
+	respMaxArrayLen = 1 << 20  // 1 Mi elements
+	respMaxLineLen  = 1 << 20  // inline '+', '-', ':', '$n', '*n' header lines
+	respMaxDepth    = 128
+)
+
 func readRESPValue(r *bufio.Reader) (respValue, error) {
+	return readRESPValueDepth(r, 0)
+}
+
+func readRESPValueDepth(r *bufio.Reader, depth int) (respValue, error) {
+	if depth > respMaxDepth {
+		return respValue{}, fmt.Errorf("RESP value nested deeper than %d levels", respMaxDepth)
+	}
 	prefix, err := r.ReadByte()
 	if err != nil {
 		return respValue{}, err
@@ -590,6 +607,9 @@ func readRESPValue(r *bufio.Reader) (respValue, error) {
 		if n < 0 {
 			return respValue{kind: '$', isNull: true}, nil
 		}
+		if n > respMaxBulkLen {
+			return respValue{}, fmt.Errorf("RESP bulk length %d exceeds limit %d", n, respMaxBulkLen)
+		}
 		buf := make([]byte, n+2)
 		if _, err := io.ReadFull(r, buf); err != nil {
 			return respValue{}, err
@@ -603,9 +623,12 @@ func readRESPValue(r *bufio.Reader) (respValue, error) {
 		if n < 0 {
 			return respValue{kind: '*', isNull: true}, nil
 		}
+		if n > respMaxArrayLen {
+			return respValue{}, fmt.Errorf("RESP array length %d exceeds limit %d", n, respMaxArrayLen)
+		}
 		arr := make([]respValue, 0, n)
-		for i := 0; i < n; i++ {
-			el, err := readRESPValue(r)
+		for range n {
+			el, err := readRESPValueDepth(r, depth+1)
 			if err != nil {
 				return respValue{}, err
 			}
@@ -618,11 +641,26 @@ func readRESPValue(r *bufio.Reader) (respValue, error) {
 }
 
 func readRESPLine(r *bufio.Reader) (string, error) {
-	line, err := r.ReadString('\n')
-	if err != nil {
-		return "", err
+	var sb strings.Builder
+	for {
+		chunk, err := r.ReadString('\n')
+		sb.WriteString(chunk)
+		if err == nil {
+			break
+		}
+		if sb.Len() > respMaxLineLen {
+			return "", fmt.Errorf("RESP line exceeds %d bytes", respMaxLineLen)
+		}
+		if err != io.EOF {
+			return "", err
+		}
+		break
 	}
-	return strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"), nil
+	line := strings.TrimSuffix(strings.TrimSuffix(sb.String(), "\n"), "\r")
+	if len(line) > respMaxLineLen {
+		return "", fmt.Errorf("RESP line exceeds %d bytes", respMaxLineLen)
+	}
+	return line, nil
 }
 
 // splitCommandArgs splits a Redis console command line respecting single/double quotes.
