@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] - 2026-12-02
+
+### Fixed
+- **ERD diagram**: zooming no longer reflows the whole layout — the grid now depends only on the table count, so `+`/`-` scale boxes and gaps while every table keeps its neighbors and position.
+- **ERD diagram**: column types are no longer cut at fixed slices (`timesta…`); name/type widths are measured per table and the type gets the room it needs (`character varying(255)` renders in full at detail zoom). Same treatment for the per-table detail diagram.
+- **ERD diagram**: Shift+Arrows pan-down now actually works at detail zoom. Card heights never scaled with zoom, so the canvas was almost always vertically smaller than the pane and the pan clamp zeroed every vertical move; detail zoom now grows cards vertically, pan bounds use the exact rendered window size, and when the diagram genuinely fits, the status line says "diagram fits the pane — zoom in (+) to pan".
+
 ## [2.1.0] - 2026-12-01
 
 ### Security
