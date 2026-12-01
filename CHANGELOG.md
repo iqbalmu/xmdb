@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - golangci-lint (`.golangci.yml`, `make lint`) and a lint step in CI, replacing the previous vet-only setup. The initial pass cleaned up 219 findings: dead code removed, deprecated APIs replaced (`viewport.LineUp/LineDown` → `ScrollUp/ScrollDown`, `client.IsErrNotFound` → `cerrdefs.IsNotFound`), error wrapping fixed (`%w`), and unchecked `StopContainer`/dump errors now surfaced or explicitly drained.
+- Tests for the Docker layer (`internal/container`), previously untested: a fake Docker Engine API over `httptest` drives the real SDK client through endpoint probing order, inspect/status ref selection, volume lookup paths, prefix listing, stdcopy log demux, the CPU/memory stats formulas, and the full hijacked exec streaming path.
+- Refactored MariaDB into a shared MySQL family provider and guarded every per-engine difference (binary names, env prefix, defaults) with `TestMySQLFamilyParameterization` (-192 duplicated lines).
 
 ## [2.0.0] - 2026-11-24
 
