@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `xmdb create` and `xmdb clone` with flags panicked before doing anything (`unable to redefine 'v' shorthand`): the root command's new `--verbose -v` alias collided with the documented `-v` shorthand for `--version` on those commands. Root keeps the long form only, plus a regression test that runs cobra's command-resolution path.
+- `xmdb create <bad-name>` now validates the name (and clone's target) **before** pulling images — invalid names fail fast with exit code 5 instead of a cryptic container-create error after a full pull.
+- **ClickHouse**: readiness now ensures the app database exists. The official image's entrypoint expands `CLICKHOUSE_DB` unquoted, so xmdb names with dashes never got created and `create` hung at readiness. `table describe`, the TUI schema/ERD loader, and the explorer column list use `system.columns` for ClickHouse (with backslash-escaped literals), and names in queries are escaped correctly.
 - `xmdb version` now reports the real build version: goreleaser/Docker builds keep their stamped version, `go install` builds read the module version from the Go build info, and plain source builds fall back to a VCS pseudo-version (commit hash + dirty state) or `dev` instead of a hardcoded `1.0.0`.
 
 ### Added

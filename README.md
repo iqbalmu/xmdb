@@ -64,6 +64,14 @@ container ID.
 Requires a Docker-compatible daemon (Docker, Podman with the `docker` alias,
 etc.).
 
+> **Rootless Podman note**: on some podman/crun combinations (seen on podman
+> 6.x with restricted `/proc`), `podman exec` fails with
+> `crun: write to /proc/self/oom_score_adj: Permission denied` for **any**
+> container. Features that exec inside the container (snapshot, backup,
+> restore, clone, `xmdb shell`) are affected — SQL access via `xmdb exec`
+> still works because it connects over TCP. Upgrade podman/crun or point
+> `DOCKER_HOST` at a Docker daemon to unblock those features.
+
 ### One-liner (curl)
 
 ```sh

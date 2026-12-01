@@ -62,6 +62,14 @@ func runDescribe(dbName, tableName string) error {
 	var rows *sql.Rows
 	if providers.IsMySQLFamily(dbState.Provider) {
 		rows, err = db.QueryContext(ctx, fmt.Sprintf("DESCRIBE %s", providers.QuoteIdentMySQL(tableName)))
+	} else if dbState.Provider == "clickhouse" {
+		rows, err = db.QueryContext(ctx, fmt.Sprintf(`
+			SELECT name, type, if(startsWith(type,'Nullable('),'YES','NO'), if(default_kind='DEFAULT', default_expression, 'NULL')
+			FROM system.columns
+			WHERE database = %s AND table = %s
+			ORDER BY position`,
+			providers.QuoteLiteralClickHouse(dbState.DatabaseName),
+			providers.QuoteLiteralClickHouse(tableName)))
 	} else {
 		schema, tbl := providers.SplitTablePG(tableName)
 		rows, err = db.QueryContext(ctx, fmt.Sprintf(`

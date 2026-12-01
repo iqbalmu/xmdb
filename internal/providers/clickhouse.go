@@ -123,6 +123,9 @@ func clickHouseOptions(config *DBConfig) *clickhouse.Options {
 			Password: password,
 		},
 		DialTimeout: connectTimeoutSeconds * time.Second,
+		// Note: clickhouse-go v2 has no multi-statement support over the
+		// native protocol, so `xmdb exec` runs one statement per call on
+		// ClickHouse (MySQL and PostgreSQL accept scripts).
 	}
 }
 
@@ -133,11 +136,25 @@ func (p *ClickHouseProvider) Connect(config *DBConfig) (*sql.DB, error) {
 }
 
 func (p *ClickHouseProvider) Ping(ctx context.Context, cfg *DBConfig) error {
-	db, err := p.Connect(cfg)
+	// Readiness talks to the server's default database: the official image's
+	// entrypoint expands CLICKHOUSE_DB unquoted ("CREATE DATABASE IF NOT
+	// EXISTS $CLICKHOUSE_DB"), so xmdb names with dashes fail there and the
+	// app database may not exist yet. Ensure it here — idempotent — so
+	// provisioning and later connections can rely on it.
+	admin := *cfg
+	admin.DatabaseName = ""
+	db, err := p.Connect(&admin)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
+
+	if name := strings.TrimSpace(cfg.DatabaseName); name != "" {
+		if _, err := db.ExecContext(ctx,
+			"CREATE DATABASE IF NOT EXISTS "+QuoteIdentClickHouse(name)); err != nil {
+			return fmt.Errorf("creating database %s: %w", name, err)
+		}
+	}
 	return db.PingContext(ctx)
 }
 

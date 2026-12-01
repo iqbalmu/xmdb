@@ -81,6 +81,11 @@ func runCreate(args []string) (bool, error) {
 		if provider == "" {
 			return true, fmt.Errorf("--provider is required")
 		}
+		// Validate the name before any image pull: a bad name must fail
+		// fast with an input error, not a cryptic container-create failure.
+		if err := dbNameValidator(stateMgr)(dbName); err != nil {
+			return true, err
+		}
 		prov, err := providers.For(provider)
 		if err != nil {
 			return true, err

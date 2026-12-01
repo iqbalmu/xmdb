@@ -60,6 +60,11 @@ func runClone(cmd *cobra.Command, sourceName, targetName string) error {
 		FromSnapshot: strings.TrimSpace(cloneFromSnapshot),
 	}
 
+	// Validate the target name before any container work, mirroring create.
+	if err := dbNameValidator(stateMgr)(targetName); err != nil {
+		return err
+	}
+
 	color.Cyan("\nCloning database '%s' -> '%s'...\n", sourceName, targetName)
 	var (
 		dbState  *state.Database

@@ -106,10 +106,20 @@ func fetchTableDetailWithOpts(ctx context.Context, runtimeMode string, dbState *
 
 	isMySQL := providers.IsMySQLFamily(dbState.Provider)
 	var schemaQ, quotedTbl string
-	if isMySQL {
+	switch {
+	case isMySQL:
 		quotedTbl = providers.QuoteIdentMySQL(tableName)
 		schemaQ = fmt.Sprintf("DESCRIBE %s", quotedTbl)
-	} else {
+	case dbState.Provider == "clickhouse":
+		quotedTbl = providers.QuoteIdentClickHouse(tableName)
+		schemaQ = fmt.Sprintf(`
+			SELECT name, type, if(startsWith(type,'Nullable('),'YES','NO'), if(default_kind='DEFAULT', default_expression, 'NULL')
+			FROM system.columns
+			WHERE database = %s AND table = %s
+			ORDER BY position`,
+			providers.QuoteLiteralClickHouse(dbState.DatabaseName),
+			providers.QuoteIdentClickHouse(tableName))
+	default:
 		schema, tbl := providers.SplitTablePG(tableName)
 		quotedTbl = providers.QuoteTablePG(tableName)
 		schemaQ = fmt.Sprintf(`

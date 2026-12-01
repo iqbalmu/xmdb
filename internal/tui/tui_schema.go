@@ -89,6 +89,42 @@ func fetchTableSchemaGraph(ctx context.Context, conn *sql.DB, provider, dbName s
 		return graph
 	}
 
+	if provider == "clickhouse" {
+		colRows, err := conn.QueryContext(ctx, `
+			SELECT table, name, type, in_primary_key, default_kind, default_expression
+			FROM system.columns
+			WHERE database = ?
+			ORDER BY table, position`, dbName)
+		if err == nil {
+			defer colRows.Close()
+			for colRows.Next() {
+				var tbl, col, dtype, defKind, defExpr string
+				var isPK uint64
+				if err := colRows.Scan(&tbl, &col, &dtype, &isPK, &defKind, &defExpr); err != nil {
+					continue
+				}
+				t := graph.byName[tbl]
+				if t == nil {
+					continue
+				}
+				defVal := ""
+				if defKind != "" && defKind != "NONE" {
+					defVal = defExpr
+				}
+				t.columns = append(t.columns, tableColumnInfo{
+					name:     col,
+					dataType: dtype,
+					nullable: strings.HasPrefix(dtype, "Nullable("),
+					key:      map[bool]string{isPK == 1: "PK"}[true],
+					defVal:   defVal,
+				})
+			}
+		}
+		// ClickHouse has no foreign keys; the relation graph stays empty.
+		finalizeRelationCardinality(graph)
+		return graph
+	}
+
 	// PostgreSQL
 	colRows, err := conn.QueryContext(ctx, `
 		SELECT

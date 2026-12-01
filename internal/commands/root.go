@@ -52,7 +52,9 @@ func init() {
 		Version = versionFromBuildInfo()
 	}
 	rootCmd.PersistentFlags().StringVar(&runtimeMode, "runtime", "auto", "Container daemon to connect to (auto, docker, podman)")
-	rootCmd.PersistentFlags().BoolVarP(&verboseMode, "verbose", "v", false, "Show detailed progress logs (Docker layers, restore/seed output)")
+	// No -v shorthand: create and clone have used -v for --version since
+	// the beginning, and a root-level shorthand would panic on flag merge.
+	rootCmd.PersistentFlags().BoolVar(&verboseMode, "verbose", false, "Show detailed progress logs (Docker layers, restore/seed output)")
 	rootCmd.AddCommand(versionCmd)
 	rootCmd.AddCommand(statusCmd)
 	rootCmd.AddCommand(configCmd)
