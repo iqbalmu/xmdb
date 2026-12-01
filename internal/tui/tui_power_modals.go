@@ -629,390 +629,436 @@ func renderPaletteModal(st paletteModalState, width int) string {
 func (m dashboardModel) updatePowerModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.modal {
 	case modalSnapshots:
-		st := &m.snapshotState
-		if st.mode == "confirm-restore" {
-			snap := st.selectedSnap
-			st.mode = ""
-			st.selectedSnap = nil
-			if strings.ToLower(msg.String()) == "y" && snap != nil {
-				m.modal = modalNone
-				m.startBusy(fmt.Sprintf("Rolling back '%s' to '%s'...", st.dbName, snap.Name))
-				return m, tea.Batch(m.spinner.Tick, restoreSnapshotCmd(m.runtimeMode, st.dbName, snap.ID, m.progressCh))
-			}
-			return m, nil
-		}
-		if st.mode == "confirm-delete" {
-			snap := st.selectedSnap
-			st.mode = ""
-			st.selectedSnap = nil
-			if strings.ToLower(msg.String()) == "y" && snap != nil {
-				m.modal = modalNone
-				m.busy = fmt.Sprintf("Deleting snapshot '%s'...", snap.Name)
-				return m, tea.Batch(m.spinner.Tick, deleteSnapshotCmd(st.dbName, snap.ID))
-			}
-			return m, nil
-		}
-		if st.mode == "create" || st.mode == "clone" {
-			switch msg.String() {
-			case "esc":
-				st.mode = ""
-				st.errMsg = ""
-				st.input.Blur()
-				return m, nil
-			case "enter":
-				val := strings.TrimSpace(st.input.Value())
-				if st.mode == "create" {
-					if val != "" {
-						if err := service.ValidateSnapshotName(val); err != nil {
-							st.errMsg = err.Error()
-							return m, nil
-						}
-					}
-					m.modal = modalNone
-					m.busy = fmt.Sprintf("Creating snapshot for '%s'...", st.dbName)
-					return m, tea.Batch(m.spinner.Tick, createSnapshotCmd(m.runtimeMode, st.dbName, val))
-				}
-				// Clone from snapshot
-				stateMgr, err := state.NewManager()
-				if err != nil {
-					st.errMsg = err.Error()
-					return m, nil
-				}
-				if err := service.DBNameValidator(stateMgr)(val); err != nil {
-					st.errMsg = err.Error()
-					return m, nil
-				}
-				snap := st.selectedSnap
-				m.modal = modalNone
-				m.startBusy(fmt.Sprintf("Cloning '%s' from snapshot '%s'...", val, snap.Name))
-				return m, tea.Batch(m.spinner.Tick, cloneDBCmd(m.runtimeMode, service.CloneOptions{
-					SourceName:   st.dbName,
-					TargetName:   val,
-					WithVolume:   true,
-					FromSnapshot: snap.ID,
-				}, m.progressCh))
-			}
-			var cmd tea.Cmd
-			st.input, cmd = st.input.Update(msg)
-			st.errMsg = ""
-			return m, cmd
-		}
+		return m.handleSnapshotModalKey(msg)
+	case modalDoctor:
+		return m.handleDoctorModalKey(msg)
+	case modalEditDB:
+		return m.handleEditDBModalKey(msg)
+	case modalRowInspect:
+		return m.handleRowInspectModalKey(msg)
+	case modalSaveQuery:
+		return m.handleSaveQueryModalKey(msg)
+	case modalSnippets:
+		return m.handleSnippetsModalKey(msg)
+	case modalPalette:
+		return m.handlePaletteModalKey(msg)
+	}
+	return m, nil
+}
 
-		switch msg.String() {
-		case "esc", "q":
+func (m dashboardModel) handleSnapshotModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	st := &m.snapshotState
+	if st.mode == "confirm-restore" {
+		return m.handleSnapshotRestoreConfirmKey(msg)
+	}
+	if st.mode == "confirm-delete" {
+		return m.handleSnapshotDeleteConfirmKey(msg)
+	}
+	if st.mode == "create" || st.mode == "clone" {
+		return m.handleSnapshotInputKey(msg)
+	}
+	return m.handleSnapshotListKey(msg)
+}
+
+func (m dashboardModel) handleSnapshotRestoreConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	st := &m.snapshotState
+	snap := st.selectedSnap
+	st.mode = ""
+	st.selectedSnap = nil
+	if strings.ToLower(msg.String()) == "y" && snap != nil {
+		m.modal = modalNone
+		m.startBusy(fmt.Sprintf("Rolling back '%s' to '%s'...", st.dbName, snap.Name))
+		return m, tea.Batch(m.spinner.Tick, restoreSnapshotCmd(m.runtimeMode, st.dbName, snap.ID, m.progressCh))
+	}
+	return m, nil
+}
+
+func (m dashboardModel) handleSnapshotDeleteConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	st := &m.snapshotState
+	snap := st.selectedSnap
+	st.mode = ""
+	st.selectedSnap = nil
+	if strings.ToLower(msg.String()) == "y" && snap != nil {
+		m.modal = modalNone
+		m.busy = fmt.Sprintf("Deleting snapshot '%s'...", snap.Name)
+		return m, tea.Batch(m.spinner.Tick, deleteSnapshotCmd(st.dbName, snap.ID))
+	}
+	return m, nil
+}
+
+func (m dashboardModel) handleSnapshotInputKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	st := &m.snapshotState
+	switch msg.String() {
+	case "esc":
+		st.mode = ""
+		st.errMsg = ""
+		st.input.Blur()
+		return m, nil
+	case "enter":
+		val := strings.TrimSpace(st.input.Value())
+		if st.mode == "create" {
+			if val != "" {
+				if err := service.ValidateSnapshotName(val); err != nil {
+					st.errMsg = err.Error()
+					return m, nil
+				}
+			}
 			m.modal = modalNone
+			m.busy = fmt.Sprintf("Creating snapshot for '%s'...", st.dbName)
+			return m, tea.Batch(m.spinner.Tick, createSnapshotCmd(m.runtimeMode, st.dbName, val))
+		}
+		// Clone from snapshot
+		stateMgr, err := state.NewManager()
+		if err != nil {
+			st.errMsg = err.Error()
 			return m, nil
-		case "up", "k":
-			if st.cursor > 0 {
-				st.cursor--
-			}
-		case "down", "j":
-			if st.cursor < len(st.snaps)-1 {
-				st.cursor++
-			}
-		case "c":
+		}
+		if err := service.DBNameValidator(stateMgr)(val); err != nil {
+			st.errMsg = err.Error()
+			return m, nil
+		}
+		snap := st.selectedSnap
+		m.modal = modalNone
+		m.startBusy(fmt.Sprintf("Cloning '%s' from snapshot '%s'...", val, snap.Name))
+		return m, tea.Batch(m.spinner.Tick, cloneDBCmd(m.runtimeMode, service.CloneOptions{
+			SourceName:   st.dbName,
+			TargetName:   val,
+			WithVolume:   true,
+			FromSnapshot: snap.ID,
+		}, m.progressCh))
+	}
+	var cmd tea.Cmd
+	st.input, cmd = st.input.Update(msg)
+	st.errMsg = ""
+	return m, cmd
+}
+
+func (m dashboardModel) handleSnapshotListKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	st := &m.snapshotState
+	switch msg.String() {
+	case "esc", "q":
+		m.modal = modalNone
+		return m, nil
+	case "up", "k":
+		if st.cursor > 0 {
+			st.cursor--
+		}
+	case "down", "j":
+		if st.cursor < len(st.snaps)-1 {
+			st.cursor++
+		}
+	case "c":
+		if sel := m.selected(); sel == nil || !sel.running {
+			st.errMsg = "Database must be running to create a snapshot"
+			return m, nil
+		}
+		st.mode = "create"
+		st.errMsg = ""
+		st.input.SetValue("")
+		st.input.Placeholder = "e.g. before-migration"
+		st.input.Focus()
+		return m, textinput.Blink
+	case "enter", "r":
+		if len(st.snaps) > 0 && st.cursor < len(st.snaps) {
 			if sel := m.selected(); sel == nil || !sel.running {
-				st.errMsg = "Database must be running to create a snapshot"
+				st.errMsg = "Database must be running to roll back"
 				return m, nil
 			}
-			st.mode = "create"
+			st.selectedSnap = st.snaps[st.cursor]
+			st.mode = "confirm-restore"
+		}
+	case "d":
+		if len(st.snaps) > 0 && st.cursor < len(st.snaps) {
+			st.selectedSnap = st.snaps[st.cursor]
+			st.mode = "confirm-delete"
+		}
+	case "C":
+		if len(st.snaps) > 0 && st.cursor < len(st.snaps) {
+			st.selectedSnap = st.snaps[st.cursor]
+			st.mode = "clone"
 			st.errMsg = ""
-			st.input.SetValue("")
-			st.input.Placeholder = "e.g. before-migration"
+			st.input.SetValue(st.dbName + "_branch")
 			st.input.Focus()
 			return m, textinput.Blink
-		case "enter", "r":
-			if len(st.snaps) > 0 && st.cursor < len(st.snaps) {
-				if sel := m.selected(); sel == nil || !sel.running {
-					st.errMsg = "Database must be running to roll back"
-					return m, nil
-				}
-				st.selectedSnap = st.snaps[st.cursor]
-				st.mode = "confirm-restore"
-			}
-		case "d":
-			if len(st.snaps) > 0 && st.cursor < len(st.snaps) {
-				st.selectedSnap = st.snaps[st.cursor]
-				st.mode = "confirm-delete"
-			}
-		case "C":
-			if len(st.snaps) > 0 && st.cursor < len(st.snaps) {
-				st.selectedSnap = st.snaps[st.cursor]
-				st.mode = "clone"
-				st.errMsg = ""
-				st.input.SetValue(st.dbName + "_branch")
-				st.input.Focus()
-				return m, textinput.Blink
-			}
 		}
-		return m, nil
+	}
+	return m, nil
+}
 
-	case modalDoctor:
-		switch msg.String() {
-		case "esc", "q":
+func (m dashboardModel) handleDoctorModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "q":
+		m.modal = modalNone
+		m.doctorState.confirmFix = false
+		return m, nil
+	case "r":
+		m.doctorState.loading = true
+		m.doctorState.confirmFix = false
+		return m, runDoctorCmd(m.runtimeMode)
+	case "F":
+		if m.doctorState.report != nil && m.doctorState.report.HasFixableIssues() {
+			if !m.doctorState.confirmFix {
+				m.doctorState.confirmFix = true
+				return m, nil
+			}
+			report := m.doctorState.report
 			m.modal = modalNone
 			m.doctorState.confirmFix = false
+			m.busy = "Applying doctor fixes..."
+			return m, tea.Batch(m.spinner.Tick, fixDoctorCmd(m.runtimeMode, report))
+		}
+	}
+	return m, nil
+}
+
+func (m dashboardModel) submitEditDB(st *editDBModalState, newGroup string) (tea.Model, tea.Cmd) {
+	newName := strings.TrimSpace(st.nameInput.Value())
+	if newName != st.origName {
+		stateMgr, err := state.NewManager()
+		if err != nil {
+			st.errMsg = err.Error()
 			return m, nil
-		case "r":
-			m.doctorState.loading = true
-			m.doctorState.confirmFix = false
-			return m, runDoctorCmd(m.runtimeMode)
-		case "F":
-			if m.doctorState.report != nil && m.doctorState.report.HasFixableIssues() {
-				if !m.doctorState.confirmFix {
-					m.doctorState.confirmFix = true
-					return m, nil
-				}
-				report := m.doctorState.report
-				m.modal = modalNone
-				m.doctorState.confirmFix = false
-				m.busy = "Applying doctor fixes..."
-				return m, tea.Batch(m.spinner.Tick, fixDoctorCmd(m.runtimeMode, report))
-			}
 		}
+		if err := service.DBNameValidator(stateMgr)(newName); err != nil {
+			st.errMsg = err.Error()
+			return m, nil
+		}
+	}
+	if newGroup != "" && !strings.EqualFold(newGroup, service.GlobalGroupLabel) {
+		if err := service.GroupValidator(newGroup); err != nil {
+			st.errMsg = err.Error()
+			return m, nil
+		}
+	}
+	m.modal = modalNone
+	m.busy = fmt.Sprintf("Updating '%s'...", st.origName)
+	return m, tea.Batch(m.spinner.Tick, editDBCmd(m.runtimeMode, st.origName, newName, st.origGroup, newGroup))
+}
+
+func (m dashboardModel) handleEditDBCustomGroupKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	st := &m.editDBState
+	switch msg.String() {
+	case "esc":
+		st.customGroup = false
+		st.groupInput.Blur()
+		st.errMsg = ""
 		return m, nil
-
-	case modalEditDB:
-		st := &m.editDBState
-		submitEdit := func(newGroup string) (tea.Model, tea.Cmd) {
-			newName := strings.TrimSpace(st.nameInput.Value())
-			if newName != st.origName {
-				stateMgr, err := state.NewManager()
-				if err != nil {
-					st.errMsg = err.Error()
-					return m, nil
-				}
-				if err := service.DBNameValidator(stateMgr)(newName); err != nil {
-					st.errMsg = err.Error()
-					return m, nil
-				}
-			}
-			if newGroup != "" && !strings.EqualFold(newGroup, service.GlobalGroupLabel) {
-				if err := service.GroupValidator(newGroup); err != nil {
-					st.errMsg = err.Error()
-					return m, nil
-				}
-			}
-			m.modal = modalNone
-			m.busy = fmt.Sprintf("Updating '%s'...", st.origName)
-			return m, tea.Batch(m.spinner.Tick, editDBCmd(m.runtimeMode, st.origName, newName, st.origGroup, newGroup))
+	case "tab", "shift+tab":
+		st.focusField = 0
+		st.groupInput.Blur()
+		st.nameInput.Focus()
+		return m, textinput.Blink
+	case "enter":
+		newGroup := strings.TrimSpace(st.groupInput.Value())
+		if newGroup == "" {
+			st.errMsg = "Group name cannot be empty"
+			return m, nil
 		}
+		return m.submitEditDB(st, newGroup)
+	}
+	var cmd tea.Cmd
+	st.groupInput, cmd = st.groupInput.Update(msg)
+	st.errMsg = ""
+	return m, cmd
+}
 
-		if st.customGroup {
-			switch msg.String() {
-			case "esc":
-				st.customGroup = false
-				st.groupInput.Blur()
-				st.errMsg = ""
-				return m, nil
-			case "tab", "shift+tab":
-				st.focusField = 0
-				st.groupInput.Blur()
-				st.nameInput.Focus()
-				return m, textinput.Blink
-			case "enter":
-				newGroup := strings.TrimSpace(st.groupInput.Value())
-				if newGroup == "" {
-					st.errMsg = "Group name cannot be empty"
-					return m, nil
-				}
-				return submitEdit(newGroup)
-			}
-			var cmd tea.Cmd
-			st.groupInput, cmd = st.groupInput.Update(msg)
-			st.errMsg = ""
-			return m, cmd
-		}
+func (m dashboardModel) handleEditDBModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	st := &m.editDBState
+	if st.customGroup {
+		return m.handleEditDBCustomGroupKey(msg)
+	}
 
-		switch msg.String() {
-		case "esc":
-			m.modal = modalNone
-			return m, m.setToast("Edit cancelled", false)
-		case "tab", "shift+tab":
-			if st.focusField == 0 {
-				st.focusField = 1
-				st.nameInput.Blur()
-				return m, nil
-			}
-			st.focusField = 0
-			st.nameInput.Focus()
-			return m, textinput.Blink
-		case "up", "k":
-			if st.focusField == 1 {
-				if st.groupCursor > 0 {
-					st.groupCursor--
-				}
-				return m, nil
-			}
-		case "down", "j":
-			if st.focusField == 1 {
-				if st.groupCursor < len(st.groupOptions)-1 {
-					st.groupCursor++
-				}
-				return m, nil
-			}
-		case "enter":
-			chosen := ""
-			if st.groupCursor >= 0 && st.groupCursor < len(st.groupOptions) {
-				chosen = st.groupOptions[st.groupCursor]
-			}
-			if chosen == editOptionNewGroup {
-				st.focusField = 1
-				st.nameInput.Blur()
-				st.customGroup = true
-				st.groupInput.SetValue("")
-				st.groupInput.Focus()
-				st.errMsg = ""
-				return m, textinput.Blink
-			}
-			if chosen == editOptionGlobalGroup {
-				chosen = ""
-			}
-			return submitEdit(chosen)
-		}
-
+	switch msg.String() {
+	case "esc":
+		m.modal = modalNone
+		return m, m.setToast("Edit cancelled", false)
+	case "tab", "shift+tab":
 		if st.focusField == 0 {
-			var cmd tea.Cmd
-			st.nameInput, cmd = st.nameInput.Update(msg)
+			st.focusField = 1
+			st.nameInput.Blur()
+			return m, nil
+		}
+		st.focusField = 0
+		st.nameInput.Focus()
+		return m, textinput.Blink
+	case "up", "k":
+		if st.focusField == 1 {
+			if st.groupCursor > 0 {
+				st.groupCursor--
+			}
+			return m, nil
+		}
+	case "down", "j":
+		if st.focusField == 1 {
+			if st.groupCursor < len(st.groupOptions)-1 {
+				st.groupCursor++
+			}
+			return m, nil
+		}
+	case "enter":
+		chosen := ""
+		if st.groupCursor >= 0 && st.groupCursor < len(st.groupOptions) {
+			chosen = st.groupOptions[st.groupCursor]
+		}
+		if chosen == editOptionNewGroup {
+			st.focusField = 1
+			st.nameInput.Blur()
+			st.customGroup = true
+			st.groupInput.SetValue("")
+			st.groupInput.Focus()
 			st.errMsg = ""
-			return m, cmd
+			return m, textinput.Blink
 		}
-		return m, nil
-
-	case modalRowInspect:
-		switch msg.String() {
-		case "esc", "q", "enter":
-			m.modal = modalNone
-			return m, nil
-		case "up", "k":
-			m.rowInspectState.vp.ScrollUp(1)
-		case "down", "j":
-			m.rowInspectState.vp.ScrollDown(1)
-		case "pgup":
-			m.rowInspectState.vp.ScrollUp(8)
-		case "pgdown":
-			m.rowInspectState.vp.ScrollDown(8)
-		case "c":
-			if err := clipboard.WriteAll(m.rowInspectState.jsonStr); err != nil {
-				return m, m.setToast(fmt.Sprintf("Clipboard error: %v", err), true)
-			}
-			m.modal = modalNone
-			return m, m.setToast("Copied row JSON to clipboard", false)
+		if chosen == editOptionGlobalGroup {
+			chosen = ""
 		}
-		return m, nil
+		return m.submitEditDB(st, chosen)
+	}
 
-	case modalSaveQuery:
-		st := &m.saveQueryState
-		switch msg.String() {
-		case "esc":
-			m.modal = modalNone
+	if st.focusField == 0 {
+		var cmd tea.Cmd
+		st.nameInput, cmd = st.nameInput.Update(msg)
+		st.errMsg = ""
+		return m, cmd
+	}
+	return m, nil
+}
+
+func (m dashboardModel) handleRowInspectModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "esc", "q", "enter":
+		m.modal = modalNone
+		return m, nil
+	case "up", "k":
+		m.rowInspectState.vp.ScrollUp(1)
+	case "down", "j":
+		m.rowInspectState.vp.ScrollDown(1)
+	case "pgup":
+		m.rowInspectState.vp.ScrollUp(8)
+	case "pgdown":
+		m.rowInspectState.vp.ScrollDown(8)
+	case "c":
+		if err := clipboard.WriteAll(m.rowInspectState.jsonStr); err != nil {
+			return m, m.setToast(fmt.Sprintf("Clipboard error: %v", err), true)
+		}
+		m.modal = modalNone
+		return m, m.setToast("Copied row JSON to clipboard", false)
+	}
+	return m, nil
+}
+
+func (m dashboardModel) handleSaveQueryModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	st := &m.saveQueryState
+	switch msg.String() {
+	case "esc":
+		m.modal = modalNone
+		return m, nil
+	case "enter":
+		name := strings.TrimSpace(st.input.Value())
+		if name == "" {
+			st.errMsg = "Snippet name is required"
 			return m, nil
-		case "enter":
-			name := strings.TrimSpace(st.input.Value())
-			if name == "" {
-				st.errMsg = "Snippet name is required"
-				return m, nil
+		}
+		q := strings.TrimSpace(m.queryInput.Value())
+		if q == "" {
+			st.errMsg = "Query editor is empty"
+			return m, nil
+		}
+		provName := ""
+		if sel := m.selected(); sel != nil {
+			provName = sel.db.Provider
+		}
+		m.savedQueries = upsertSavedQuery(m.savedQueries, SavedQuery{
+			Name:     name,
+			Provider: provName,
+			Query:    q,
+		})
+		_ = saveSavedQueries(m.savedQueries)
+		m.modal = modalNone
+		return m, m.setToast(fmt.Sprintf("Saved query snippet '%s'", name), false)
+	}
+	var cmd tea.Cmd
+	st.input, cmd = st.input.Update(msg)
+	st.errMsg = ""
+	return m, cmd
+}
+
+func (m dashboardModel) handleSnippetsModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	st := &m.snippetsState
+	switch msg.String() {
+	case "esc", "q":
+		m.modal = modalNone
+		return m, nil
+	case "up", "k":
+		if st.cursor > 0 {
+			st.cursor--
+		}
+	case "down", "j":
+		if st.cursor < len(st.items)-1 {
+			st.cursor++
+		}
+	case "enter":
+		if len(st.items) > 0 && st.cursor < len(st.items) {
+			chosen := st.items[st.cursor]
+			m.queryInput.SetValue(chosen.Query)
+			m.activeTab = 3
+			m.focusPane = 1
+			m.modal = modalNone
+			return m, m.setToast(fmt.Sprintf("Loaded snippet '%s'", chosen.Name), false)
+		}
+	case "d":
+		if len(st.items) > 0 && st.cursor < len(st.items) {
+			victim := st.items[st.cursor]
+			for i, sq := range m.savedQueries {
+				if sq.Name == victim.Name && sq.Provider == victim.Provider {
+					m.savedQueries = deleteSavedQuery(m.savedQueries, i)
+					break
+				}
 			}
-			q := strings.TrimSpace(m.queryInput.Value())
-			if q == "" {
-				st.errMsg = "Query editor is empty"
-				return m, nil
-			}
+			_ = saveSavedQueries(m.savedQueries)
 			provName := ""
 			if sel := m.selected(); sel != nil {
 				provName = sel.db.Provider
 			}
-			m.savedQueries = upsertSavedQuery(m.savedQueries, SavedQuery{
-				Name:     name,
-				Provider: provName,
-				Query:    q,
-			})
-			_ = saveSavedQueries(m.savedQueries)
-			m.modal = modalNone
-			return m, m.setToast(fmt.Sprintf("Saved query snippet '%s'", name), false)
+			st.items = filterSavedQueries(m.savedQueries, provName, "")
+			if st.cursor >= len(st.items) {
+				st.cursor = max(0, len(st.items)-1)
+			}
+			return m, m.setToast(fmt.Sprintf("Deleted snippet '%s'", victim.Name), false)
 		}
-		var cmd tea.Cmd
-		st.input, cmd = st.input.Update(msg)
-		st.errMsg = ""
-		return m, cmd
-
-	case modalSnippets:
-		st := &m.snippetsState
-		switch msg.String() {
-		case "esc", "q":
-			m.modal = modalNone
-			return m, nil
-		case "up", "k":
-			if st.cursor > 0 {
-				st.cursor--
-			}
-		case "down", "j":
-			if st.cursor < len(st.items)-1 {
-				st.cursor++
-			}
-		case "enter":
-			if len(st.items) > 0 && st.cursor < len(st.items) {
-				chosen := st.items[st.cursor]
-				m.queryInput.SetValue(chosen.Query)
-				m.activeTab = 3
-				m.focusPane = 1
-				m.modal = modalNone
-				return m, m.setToast(fmt.Sprintf("Loaded snippet '%s'", chosen.Name), false)
-			}
-		case "d":
-			if len(st.items) > 0 && st.cursor < len(st.items) {
-				victim := st.items[st.cursor]
-				for i, sq := range m.savedQueries {
-					if sq.Name == victim.Name && sq.Provider == victim.Provider {
-						m.savedQueries = deleteSavedQuery(m.savedQueries, i)
-						break
-					}
-				}
-				_ = saveSavedQueries(m.savedQueries)
-				provName := ""
-				if sel := m.selected(); sel != nil {
-					provName = sel.db.Provider
-				}
-				st.items = filterSavedQueries(m.savedQueries, provName, "")
-				if st.cursor >= len(st.items) {
-					st.cursor = max(0, len(st.items)-1)
-				}
-				return m, m.setToast(fmt.Sprintf("Deleted snippet '%s'", victim.Name), false)
-			}
-		}
-		return m, nil
-
-	case modalPalette:
-		st := &m.paletteState
-		switch msg.String() {
-		case "esc":
-			m.modal = modalNone
-			return m, nil
-		case "up":
-			if st.cursor > 0 {
-				st.cursor--
-			}
-			return m, nil
-		case "down":
-			if st.cursor < len(st.filtered)-1 {
-				st.cursor++
-			}
-			return m, nil
-		case "enter":
-			if len(st.filtered) == 0 || st.cursor >= len(st.filtered) {
-				m.modal = modalNone
-				return m, nil
-			}
-			action := st.filtered[st.cursor].id
-			m.modal = modalNone
-			return m.executePaletteAction(action)
-		}
-		var cmd tea.Cmd
-		st.input, cmd = st.input.Update(msg)
-		st.applyFilter()
-		return m, cmd
 	}
 	return m, nil
+}
+
+func (m dashboardModel) handlePaletteModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	st := &m.paletteState
+	switch msg.String() {
+	case "esc":
+		m.modal = modalNone
+		return m, nil
+	case "up":
+		if st.cursor > 0 {
+			st.cursor--
+		}
+		return m, nil
+	case "down":
+		if st.cursor < len(st.filtered)-1 {
+			st.cursor++
+		}
+		return m, nil
+	case "enter":
+		if len(st.filtered) == 0 || st.cursor >= len(st.filtered) {
+			m.modal = modalNone
+			return m, nil
+		}
+		action := st.filtered[st.cursor].id
+		m.modal = modalNone
+		return m.executePaletteAction(action)
+	}
+	var cmd tea.Cmd
+	st.input, cmd = st.input.Update(msg)
+	st.applyFilter()
+	return m, cmd
 }
 
 func (m dashboardModel) executePaletteAction(action string) (tea.Model, tea.Cmd) {
