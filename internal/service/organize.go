@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/container"
 	"github.com/iqbalmu/xmdb/internal/state"
 )
@@ -24,7 +25,7 @@ func RenameDatabase(ctx context.Context, runtimeMode string, stateMgr *state.Man
 
 	db, err := stateMgr.Load(oldName)
 	if err != nil {
-		return nil, fmt.Errorf("database '%s' not found", oldName)
+		return nil, fmt.Errorf("database '%s' %w", oldName, apperrors.ErrNotFound)
 	}
 
 	newContainerName := fmt.Sprintf("xmdb_%s", newName)
@@ -60,7 +61,7 @@ func RenameDatabase(ctx context.Context, runtimeMode string, stateMgr *state.Man
 func MoveDatabase(stateMgr *state.Manager, name, group string) (*state.Database, error) {
 	db, err := stateMgr.Load(name)
 	if err != nil {
-		return nil, fmt.Errorf("database '%s' not found", name)
+		return nil, fmt.Errorf("database '%s' %w", name, apperrors.ErrNotFound)
 	}
 
 	g := strings.TrimSpace(group)

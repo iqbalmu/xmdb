@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 )
 
 const (
@@ -61,7 +63,7 @@ func (m *Manager) Load(name string) (*Database, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("database '%s' not found", name)
+			return nil, fmt.Errorf("database '%s' %w", name, apperrors.ErrNotFound)
 		}
 		return nil, fmt.Errorf("failed to read state file: %w", err)
 	}
@@ -77,7 +79,7 @@ func (m *Manager) Delete(name string) error {
 	filePath := filepath.Join(m.stateDir, name+StateFileExt)
 	if err := os.Remove(filePath); err != nil {
 		if os.IsNotExist(err) {
-			return fmt.Errorf("database '%s' not found", name)
+			return fmt.Errorf("database '%s' %w", name, apperrors.ErrNotFound)
 		}
 		return fmt.Errorf("failed to delete state file: %w", err)
 	}

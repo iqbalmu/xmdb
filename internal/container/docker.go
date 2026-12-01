@@ -14,6 +14,7 @@ import (
 	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
@@ -21,6 +22,7 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/progress"
 	"golang.org/x/term"
 )
@@ -105,8 +107,8 @@ func NewDockerManager(runtime string) (*DockerManager, error) {
 	}
 
 	return nil, fmt.Errorf(
-		"no Docker-compatible daemon reachable (tried: %s). Start Docker, or for rootless podman: systemctl --user start podman.socket",
-		strings.Join(tried, "; "),
+		"no Docker-compatible daemon reachable (tried: %s). Start Docker, or for rootless podman: systemctl --user start podman.socket: %w",
+		strings.Join(tried, "; "), apperrors.ErrDaemonUnavailable,
 	)
 }
 

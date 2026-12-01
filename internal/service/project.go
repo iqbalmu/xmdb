@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/container"
 	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/project"
@@ -373,7 +374,7 @@ func ResolveDatabaseEnv(dbName string) (map[string]string, error) {
 	}
 	dbState, err := stateMgr.Load(dbName)
 	if err != nil {
-		return nil, fmt.Errorf("database '%s' not found", dbName)
+		return nil, fmt.Errorf("database '%s' %w", dbName, apperrors.ErrNotFound)
 	}
 	prov, err := providers.For(dbState.Provider)
 	if err != nil {

@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"regexp"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/fatih/color"
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/container"
 	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
@@ -54,7 +54,7 @@ func ProvisionDatabase(ctx context.Context, runtimeMode string, stateMgr *state.
 	}
 
 	if stateMgr.Exists(opts.Name) {
-		return nil, nil, fmt.Errorf("database '%s' already exists", opts.Name)
+		return nil, nil, fmt.Errorf("database '%s' %w", opts.Name, apperrors.ErrAlreadyExists)
 	}
 
 	prov, err := providers.For(opts.Provider)
@@ -70,10 +70,10 @@ func ProvisionDatabase(ctx context.Context, runtimeMode string, stateMgr *state.
 		port = prov.GetDefaultPort()
 	}
 	if owner := ManagedPortOwner(stateMgr, port); owner != "" {
-		return nil, nil, fmt.Errorf("port %d is already used by database '%s'", port, owner)
+		return nil, nil, fmt.Errorf("port %d is already used by database '%s': %w", port, owner, apperrors.ErrConflict)
 	}
 	if PortInUse(port) {
-		return nil, nil, fmt.Errorf("port %d is already in use by another process", port)
+		return nil, nil, fmt.Errorf("port %d is %w by another process", port, apperrors.ErrConflict)
 	}
 
 	dockerMgr, err := container.NewDockerManager(runtimeMode)
@@ -348,10 +348,10 @@ var (
 func DBNameValidator(m *state.Manager) func(string) error {
 	return func(s string) error {
 		if !dbNameRe.MatchString(s) {
-			return errors.New("use letters, digits, '.', '_' or '-' (max 50, start alphanumeric)")
+			return fmt.Errorf("use letters, digits, '.', '_' or '-' (max 50, start alphanumeric): %w", apperrors.ErrInvalidInput)
 		}
 		if m.Exists(s) {
-			return fmt.Errorf("database '%s' already exists", s)
+			return fmt.Errorf("database '%s' %w", s, apperrors.ErrAlreadyExists)
 		}
 		return nil
 	}
@@ -361,13 +361,13 @@ func PortValidator(m *state.Manager) func(string) error {
 	return func(s string) error {
 		port, err := strconv.Atoi(s)
 		if err != nil || port < 1 || port > 65535 {
-			return errors.New("port must be a number between 1 and 65535")
+			return fmt.Errorf("port must be a number between 1 and 65535: %w", apperrors.ErrInvalidInput)
 		}
 		if owner := ManagedPortOwner(m, port); owner != "" {
-			return fmt.Errorf("port %d is already used by database '%s'", port, owner)
+			return fmt.Errorf("port %d is already used by database '%s': %w", port, owner, apperrors.ErrConflict)
 		}
 		if PortInUse(port) {
-			return fmt.Errorf("port %d is already in use by another process", port)
+			return fmt.Errorf("port %d is %w by another process", port, apperrors.ErrConflict)
 		}
 		return nil
 	}
@@ -375,28 +375,28 @@ func PortValidator(m *state.Manager) func(string) error {
 
 func VersionValidator(s string) error {
 	if !versionRe.MatchString(s) {
-		return errors.New("use letters, digits, '.', '_' or '-'")
+		return fmt.Errorf("use letters, digits, '.', '_' or '-': %w", apperrors.ErrInvalidInput)
 	}
 	return nil
 }
 
 func IdentifierValidator(s string) error {
 	if !identifierRe.MatchString(s) {
-		return errors.New("use letters, digits or '_' (max 32)")
+		return fmt.Errorf("use letters, digits or '_' (max 32): %w", apperrors.ErrInvalidInput)
 	}
 	return nil
 }
 
 func RequiredText(s string) error {
 	if strings.TrimSpace(s) == "" {
-		return errors.New("value is required")
+		return fmt.Errorf("value is required: %w", apperrors.ErrInvalidInput)
 	}
 	return nil
 }
 
 func GroupValidator(s string) error {
 	if !groupRe.MatchString(strings.TrimSpace(s)) {
-		return errors.New("use letters, digits, '.', '_', '-' or spaces (max 30)")
+		return fmt.Errorf("use letters, digits, '.', '_', '-' or spaces (max 30): %w", apperrors.ErrInvalidInput)
 	}
 	return nil
 }

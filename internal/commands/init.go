@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/fatih/color"
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/project"
 	"github.com/iqbalmu/xmdb/internal/service"
 	"github.com/spf13/cobra"
@@ -50,7 +51,7 @@ func runInit() error {
 	}
 
 	if _, err := os.Stat(absOut); err == nil && !initForce {
-		return fmt.Errorf("%s already exists (use --force to overwrite)", absOut)
+		return fmt.Errorf("%s %w (use --force to overwrite)", absOut, apperrors.ErrAlreadyExists)
 	}
 
 	var m *project.Manifest

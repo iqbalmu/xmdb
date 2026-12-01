@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/fatih/color"
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/container"
 	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
@@ -29,7 +30,7 @@ func runShell(name string) error {
 
 	dbState, err := stateMgr.Load(name)
 	if err != nil {
-		return fmt.Errorf("database '%s' not found", name)
+		return fmt.Errorf("database '%s' %w", name, apperrors.ErrNotFound)
 	}
 
 	dockerMgr, err := container.NewDockerManager(runtimeMode)

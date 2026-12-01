@@ -9,6 +9,7 @@ import (
 
 	"github.com/AlecAivazis/survey/v2"
 	"github.com/fatih/color"
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/container"
 	"github.com/iqbalmu/xmdb/internal/service"
 	"github.com/iqbalmu/xmdb/internal/state"
@@ -42,7 +43,7 @@ func runRestore(name, backupFile string) error {
 
 	db, err := stateMgr.Load(name)
 	if err != nil {
-		return fmt.Errorf("database '%s' not found", name)
+		return fmt.Errorf("database '%s' %w", name, apperrors.ErrNotFound)
 	}
 
 	dockerMgr, err := container.NewDockerManager(runtimeMode)
@@ -63,7 +64,7 @@ func runRestore(name, backupFile string) error {
 	}
 
 	if _, err := os.Stat(absPath); os.IsNotExist(err) {
-		return fmt.Errorf("backup file not found: %s", absPath)
+		return fmt.Errorf("backup file %w: %s", apperrors.ErrNotFound, absPath)
 	}
 
 	if !restoreForce {

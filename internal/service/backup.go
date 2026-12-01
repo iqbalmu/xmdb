@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/container"
 	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
@@ -23,7 +24,7 @@ func BackupDatabase(ctx context.Context, runtimeMode, name, outputPath string) (
 
 	db, err := stateMgr.Load(name)
 	if err != nil {
-		return "", 0, "", fmt.Errorf("database '%s' not found", name)
+		return "", 0, "", fmt.Errorf("database '%s' %w", name, apperrors.ErrNotFound)
 	}
 
 	prov, err := providers.For(db.Provider)

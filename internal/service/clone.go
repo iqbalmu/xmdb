@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/container"
 	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
@@ -40,7 +41,7 @@ func CloneDatabase(ctx context.Context, runtimeMode string, stateMgr *state.Mana
 
 	src, err := stateMgr.Load(opts.SourceName)
 	if err != nil {
-		return nil, nil, fmt.Errorf("source database '%s' not found", opts.SourceName)
+		return nil, nil, fmt.Errorf("source database '%s' %w", opts.SourceName, apperrors.ErrNotFound)
 	}
 
 	prov, err := providers.For(src.Provider)

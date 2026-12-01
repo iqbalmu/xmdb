@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/container"
 	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
@@ -38,7 +39,7 @@ func ResetDatabaseWithOptions(ctx context.Context, runtimeMode, name string, opt
 
 	dbState, err := stateMgr.Load(name)
 	if err != nil {
-		return nil, fmt.Errorf("database '%s' not found", name)
+		return nil, fmt.Errorf("database '%s' %w", name, apperrors.ErrNotFound)
 	}
 
 	prov, err := providers.For(dbState.Provider)

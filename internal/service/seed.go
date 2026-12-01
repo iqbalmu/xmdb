@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/progress"
 )
 
@@ -27,7 +28,7 @@ func CollectSeedFiles(seedPath string) ([]string, error) {
 	info, err := os.Stat(absPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("seed path not found: %s", absPath)
+			return nil, fmt.Errorf("seed path %w: %s", apperrors.ErrNotFound, absPath)
 		}
 		return nil, fmt.Errorf("inspecting seed path: %w", err)
 	}

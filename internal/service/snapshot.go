@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/container"
 	"github.com/iqbalmu/xmdb/internal/progress"
 	"github.com/iqbalmu/xmdb/internal/providers"
@@ -209,7 +210,7 @@ func (m *SnapshotManager) RenameDatabaseDir(oldName, newName string) error {
 	}
 	newDir := m.dbDir(newName)
 	if _, err := os.Stat(newDir); err == nil {
-		return fmt.Errorf("snapshot directory for '%s' already exists", newName)
+		return fmt.Errorf("snapshot directory for '%s' %w", newName, apperrors.ErrAlreadyExists)
 	}
 	if err := os.Rename(oldDir, newDir); err != nil {
 		return fmt.Errorf("renaming snapshot directory: %w", err)
@@ -271,7 +272,7 @@ func CreateSnapshot(ctx context.Context, runtimeMode, dbName, snapName, note str
 	}
 	db, err := stateMgr.Load(dbName)
 	if err != nil {
-		return nil, fmt.Errorf("database '%s' not found", dbName)
+		return nil, fmt.Errorf("database '%s' %w", dbName, apperrors.ErrNotFound)
 	}
 
 	prov, err := providers.For(db.Provider)
@@ -442,7 +443,7 @@ func RestoreSnapshot(ctx context.Context, runtimeMode, dbName, ref string, opts 
 	}
 	db, err := stateMgr.Load(dbName)
 	if err != nil {
-		return nil, fmt.Errorf("database '%s' not found", dbName)
+		return nil, fmt.Errorf("database '%s' %w", dbName, apperrors.ErrNotFound)
 	}
 
 	prov, err := providers.For(db.Provider)

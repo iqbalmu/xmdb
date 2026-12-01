@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/fatih/color"
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
 	"github.com/olekukonko/tablewriter"
@@ -31,7 +32,7 @@ func runDescribe(dbName, tableName string) error {
 
 	dbState, err := stateMgr.Load(dbName)
 	if err != nil {
-		return fmt.Errorf("database '%s' not found", dbName)
+		return fmt.Errorf("database '%s' %w", dbName, apperrors.ErrNotFound)
 	}
 
 	prov, err := providers.For(dbState.Provider)

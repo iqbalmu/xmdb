@@ -6,6 +6,7 @@ import (
 
 	"github.com/AlecAivazis/survey/v2"
 	"github.com/fatih/color"
+	"github.com/iqbalmu/xmdb/internal/apperrors"
 	"github.com/iqbalmu/xmdb/internal/service"
 	"github.com/iqbalmu/xmdb/internal/state"
 	"github.com/spf13/cobra"
@@ -36,7 +37,7 @@ func runReset(name string) error {
 		return err
 	}
 	if _, err := stateMgr.Load(name); err != nil {
-		return fmt.Errorf("database '%s' not found", name)
+		return fmt.Errorf("database '%s' %w", name, apperrors.ErrNotFound)
 	}
 
 	if !resetForce {
