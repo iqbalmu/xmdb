@@ -737,6 +737,12 @@ func (m dashboardModel) renderTablesTab() string {
 		}
 		zoomBadge := stylePillMuted.Render("ZOOM:" + zoomLabel)
 		status := fmt.Sprintf("%s %s %s  •  +/-: zoom  •  Shift+Arrows: pan  •  v: view  •  f: fields", viewBadge, fieldsBadge, zoomBadge)
+		if m.erdLayout != nil && m.erdLayout.canvas != nil {
+			vw, vh := m.erdViewSize()
+			if m.erdLayout.canvas.w <= vw && m.erdLayout.canvas.h <= vh {
+				status = fmt.Sprintf("%s %s %s  •  +/-: zoom  •  diagram fits the pane — zoom in (+) to pan  •  v: view  •  f: fields", viewBadge, fieldsBadge, zoomBadge)
+			}
+		}
 		b.WriteString(styleMutedText.Render(status) + "\n")
 		if m.erdLayout != nil && m.erdLayout.canvas != nil {
 			w := max(24, m.tableOverviewVP.Width)

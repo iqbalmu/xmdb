@@ -175,10 +175,25 @@ func (m *dashboardModel) panERD(dx, dy int) {
 	if m.erdLayout == nil || m.erdLayout.canvas == nil {
 		return
 	}
-	viewW := max(24, m.tableOverviewVP.Width)
-	viewH := max(4, m.tableOverviewVP.Height)
-	maxX := max(0, m.erdLayout.canvas.w-viewW)
-	maxY := max(0, m.erdLayout.canvas.h-viewH)
+	w, h := m.erdViewSize()
+	maxX := max(0, m.erdLayout.canvas.w-w)
+	maxY := max(0, m.erdLayout.canvas.h-h)
 	m.erdXOffset = max(0, min(maxX, m.erdXOffset+dx))
 	m.erdYOffset = max(0, min(maxY, m.erdYOffset+dy))
+}
+
+// erdViewSize returns the visible window size of the ERD canvas — the same
+// dimensions renderTablesTab draws with, so pan bounds and rendering can
+// never disagree.
+func (m dashboardModel) erdViewSize() (int, int) {
+	w := max(24, m.tableOverviewVP.Width)
+	h := max(4, m.tableOverviewVP.Height)
+	selTbl := ""
+	if m.tableCursor >= 0 && m.tableCursor < len(m.detailTables) {
+		selTbl = m.detailTables[m.tableCursor]
+	}
+	if fkLine := formatTableRelationsSummary(selTbl, m.tableSchema, w); fkLine != "" && h > 5 {
+		h--
+	}
+	return w, h
 }

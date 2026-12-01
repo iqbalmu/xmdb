@@ -488,8 +488,15 @@ func buildTableOverviewERDWithZoom(tables []string, graph *tableSchemaGraph, cur
 					}
 				}
 			}
-			// Header (3 lines: top, title, sep) + len(lines) + bottom border (1)
-			cards[i] = cardData{name: tName, title: title, lines: lines, w: boxW, h: 4 + len(lines)}
+			// Header (3 lines: top, title, sep) + len(lines) + bottom border (1).
+			// Detail zoom (2) also pads the card vertically so zooming in
+			// grows the canvas height as well as its width — otherwise the
+			// diagram always fits vertically and pan-down is a no-op.
+			pad := 0
+			if zoom == 2 {
+				pad = 2
+			}
+			cards[i] = cardData{name: tName, title: title, lines: lines, w: boxW, h: 4 + pad + len(lines)}
 		} else {
 			sub := fmt.Sprintf("(%d fields)", len(cols))
 			lines = []string{sub}
