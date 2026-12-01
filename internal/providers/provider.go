@@ -10,19 +10,21 @@ import (
 )
 
 const (
-	DefaultMySQLPort    = 3306
-	DefaultPostgresPort = 5432
-	DefaultMariaDBPort  = 3306
-	DefaultRedisPort    = 6379
-	DefaultValkeyPort   = 6379
-	DefaultMongoDBPort  = 27017
+	DefaultMySQLPort      = 3306
+	DefaultPostgresPort   = 5432
+	DefaultMariaDBPort    = 3306
+	DefaultRedisPort      = 6379
+	DefaultValkeyPort     = 6379
+	DefaultMongoDBPort    = 27017
+	DefaultClickHousePort = 9000
 
-	DefaultMySQLVersion    = "8.0"
-	DefaultPostgresVersion = "16"
-	DefaultMariaDBVersion  = "11.4"
-	DefaultRedisVersion    = "7.4"
-	DefaultValkeyVersion   = "8.0"
-	DefaultMongoDBVersion  = "8.0"
+	DefaultMySQLVersion      = "8.0"
+	DefaultPostgresVersion   = "16"
+	DefaultMariaDBVersion    = "11.4"
+	DefaultRedisVersion      = "7.4"
+	DefaultValkeyVersion     = "8.0"
+	DefaultMongoDBVersion    = "8.0"
+	DefaultClickHouseVersion = "25.3"
 
 	// connectTimeoutSeconds bounds one TCP + handshake attempt, so a hung
 	// dial cannot stall past the caller's own deadline.
@@ -169,6 +171,7 @@ func AllProviders() []Provider {
 		NewRedisProvider(),
 		NewValkeyProvider(),
 		NewMongoDBProvider(),
+		NewClickHouseProvider(),
 	}
 }
 
@@ -197,6 +200,8 @@ func For(name string) (Provider, error) {
 		return NewValkeyProvider(), nil
 	case "mongodb":
 		return NewMongoDBProvider(), nil
+	case "clickhouse":
+		return NewClickHouseProvider(), nil
 	default:
 		return nil, fmt.Errorf("unsupported provider '%s' (supported: %s)", name, strings.Join(SupportedProviderNames(), ", "))
 	}
@@ -226,6 +231,8 @@ func KnownVersions(provider string) []string {
 		return []string{"8.0", "7.2"}
 	case "mongodb":
 		return []string{"8.0", "7.0", "6.0"}
+	case "clickhouse":
+		return []string{"25.3", "24.8", "24.3"}
 	default:
 		return []string{"9.0", "8.4", "8.0"}
 	}

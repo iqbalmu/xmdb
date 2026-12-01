@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-func TestAllSixProvidersAndPresets(t *testing.T) {
-	wantNames := []string{"postgres", "mysql", "mariadb", "redis", "valkey", "mongodb"}
+func TestAllProvidersAndPresets(t *testing.T) {
+	wantNames := []string{"postgres", "mysql", "mariadb", "redis", "valkey", "mongodb", "clickhouse"}
 	gotNames := SupportedProviderNames()
 	if strings.Join(gotNames, ",") != strings.Join(wantNames, ",") {
 		t.Fatalf("SupportedProviderNames() = %v, want %v", gotNames, wantNames)
