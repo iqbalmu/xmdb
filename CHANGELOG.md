@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - golangci-lint (`.golangci.yml`, `make lint`) and a lint step in CI, replacing the previous vet-only setup. The initial pass cleaned up 219 findings: dead code removed, deprecated APIs replaced (`viewport.LineUp/LineDown` → `ScrollUp/ScrollDown`, `client.IsErrNotFound` → `cerrdefs.IsNotFound`), error wrapping fixed (`%w`), and unchecked `StopContainer`/dump errors now surfaced or explicitly drained.
 - Tests for the Docker layer (`internal/container`), previously untested: a fake Docker Engine API over `httptest` drives the real SDK client through endpoint probing order, inspect/status ref selection, volume lookup paths, prefix listing, stdcopy log demux, the CPU/memory stats formulas, and the full hijacked exec streaming path.
 - Refactored MariaDB into a shared MySQL family provider and guarded every per-engine difference (binary names, env prefix, defaults) with `TestMySQLFamilyParameterization` (-192 duplicated lines).
+- Split the 643-line `handleNormalKey` and 388-line `updatePowerModalKey` into small per-mode/per-tab handlers (largest new function: 95 lines).
+- **ClickHouse provider**: lifecycle, native-protocol readiness, interactive `clickhouse-client` shell, SQL exec/table inspection via `clickhouse-go/v2`, and URL-escaped connection strings. Ships without snapshot/backup for now (no portable dump command in the image) — callers get a clear "does not support" error.
+- Service-layer tests for backup, clone, provision, restore, and seed behind a fake Docker Engine API, including the concurrent dump→restore pipe flow of streaming clones.
+- Typed CLI exit codes: 2 = not found, 3 = conflict, 4 = no daemon, 5 = invalid input. Errors are wrapped with sentinel categories from `internal/apperrors`, so `errors.Is` works across the chain.
+- CI runs build/vet/tests on Go 1.25.x and 1.27.x (lint/format once). GoReleaser now also generates Homebrew cask and Scoop manifests; publishing is opt-in via tap tokens.
+- Roadmap section in the README.
 
 ## [2.0.0] - 2026-11-24
 

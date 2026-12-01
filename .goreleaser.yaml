@@ -29,6 +29,33 @@ archives:
       - goos: windows
         formats: [zip]
 
+# Package-manager publishing is opt-in: the tap repositories must exist and
+# the corresponding tokens must be present in the release environment.
+# Without a token the generated manifests stay in dist/ and are not pushed.
+homebrew_casks:
+  - name: xmdb
+    binaries: [xmdb]
+    directory: Casks
+    homepage: "https://github.com/iqbalmu/xmdb"
+    description: "Throwaway development databases as Docker containers"
+    caveats: "xmdb needs a running Docker or Podman daemon."
+    skip_upload: '{{ if eq (index .Env "HOMEBREW_TAP_GITHUB_TOKEN") "" }}true{{ else }}auto{{ end }}'
+    repository:
+      owner: iqbalmu
+      name: homebrew-tap
+      token: '{{ index .Env "HOMEBREW_TAP_GITHUB_TOKEN" }}'
+
+scoops:
+  - name: xmdb
+    homepage: "https://github.com/iqbalmu/xmdb"
+    description: "Throwaway development databases as Docker containers"
+    license: MIT
+    skip_upload: '{{ if eq (index .Env "SCOOP_BUCKET_GITHUB_TOKEN") "" }}true{{ else }}auto{{ end }}'
+    repository:
+      owner: iqbalmu
+      name: scoop-bucket
+      token: '{{ index .Env "SCOOP_BUCKET_GITHUB_TOKEN" }}'
+
 checksum:
   name_template: "checksums.txt"
 

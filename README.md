@@ -1,7 +1,7 @@
 # xmdb: Database Management CLI
 
 A CLI for managing throwaway development databases as Docker containers.
-Supports PostgreSQL (with `pgvector`, `postgis`, `timescaledb` presets), MySQL, MariaDB, Redis, Valkey, and MongoDB with a single consistent interface.
+Supports PostgreSQL (with `pgvector`, `postgis`, `timescaledb` presets), MySQL, MariaDB, Redis, Valkey, MongoDB, and ClickHouse with a single consistent interface.
 
 ```
 xmdb create mydb --provider postgres   # container + volume + ready in seconds
@@ -37,8 +37,10 @@ container ID.
   container, waits for real protocol-level readiness, and provisions a dev user.
   Run `xmdb create` with no arguments for the guided modal/wizard, or pass flags
   for automation. Passwords are generated with `crypto/rand`.
-- **MySQL and PostgreSQL**: provider abstraction handles engine differences
-  (images, ports, env vars, user grants, connection strings).
+- **Multi-engine providers**: provider abstraction handles engine differences
+  (images, ports, env vars, user grants, connection strings) for PostgreSQL,
+  MySQL, MariaDB, ClickHouse (SQL), Redis, Valkey (key-value), and MongoDB
+  (document). Views and commands adapt to each engine's capabilities.
 - **Lifecycle by name or group**: `start`, `stop`, `remove`, `reset`, `logs`,
   `status`. Start or stop an entire group at once with `-g <group|global>`.
 - **Groups**: organize databases per project or organization. A database is
@@ -244,16 +246,39 @@ Running `xmdb` without arguments opens the terminal dashboard:
 - SQL identifiers and literals supplied by users are escaped before being
   interpolated into DDL.
 
+## Exit codes
+
+`xmdb` uses distinct exit codes so scripts can react to resource state without
+parsing output:
+
+| Code | Meaning |
+|---|---|
+| 0 | Success |
+| 1 | Generic error |
+| 2 | Database, file, or snapshot not found |
+| 3 | Name conflict or port already in use |
+| 4 | No Docker-compatible daemon reachable |
+| 5 | Invalid input (bad name, port, version, etc.) |
+
 ## Development
 
 ```sh
 make build    # build to bin/
 make test     # go test ./...
+make lint     # golangci-lint (config in .golangci.yml)
 make fmt      # go fmt
 go vet ./...
 ```
 
-### Releasing
+## Roadmap
+
+- Snapshot/backup support for ClickHouse via native `BACKUP` commands
+  (lifecycle and SQL access are already shipped).
+- Additional engines following the same capability interfaces (e.g. Elasticsearch).
+- More package-manager channels (AUR, Winget) alongside Homebrew and Scoop.
+- Broader end-to-end service tests behind a fake daemon.
+
+## Releasing
 
 Releases are cut by pushing a semver tag; GitHub Actions builds binaries for
 linux/darwin/windows (amd64 + arm64) and publishes them to GitHub Releases.
@@ -267,6 +292,19 @@ Test a release build locally without uploading:
 
 ```sh
 make release-snapshot
+```
+
+GoReleaser also generates a Homebrew cask and a Scoop manifest. Publishing them
+is opt-in: create the `iqbalmu/homebrew-tap` and `iqbalmu/scoop-bucket`
+repositories, then set `HOMEBREW_TAP_GITHUB_TOKEN` and
+`SCOOP_BUCKET_GITHUB_TOKEN` in the release workflow's secrets. Without those
+tokens the release still succeeds and the generated manifests stay in `dist/`.
+Users can then install with:
+
+```sh
+brew tap iqbalmu/homebrew-tap && brew install --cask xmdb
+scoop bucket add iqbalmu https://github.com/iqbalmu/scoop-bucket.git
+scoop install iqbalmu/xmdb
 ```
 
 ## License
