@@ -324,7 +324,6 @@ func (m *dashboardModel) setToast(msg string, isErr bool) tea.Cmd {
 func (m dashboardModel) layoutDimensions() (stacked bool, leftW, leftH, rightW, rightH int) {
 	bodyH := max(10, m.height-5)
 	if m.width < 80 {
-		stacked = true
 		w := max(30, m.width-2)
 		leftH = max(5, bodyH*32/100)
 		rightH = max(8, bodyH-leftH-2)
@@ -658,23 +657,23 @@ func (m dashboardModel) scrollRight(delta int) (tea.Model, tea.Cmd) {
 	switch m.activeTab {
 	case 0:
 		if delta < 0 {
-			m.infoVP.LineUp(-delta)
+			m.infoVP.ScrollUp(-delta)
 		} else {
-			m.infoVP.LineDown(delta)
+			m.infoVP.ScrollDown(delta)
 		}
 	case 1:
 		if delta < 0 {
-			m.logsVP.LineUp(-delta)
+			m.logsVP.ScrollUp(-delta)
 			m.logFollow = false
 		} else {
-			m.logsVP.LineDown(delta)
+			m.logsVP.ScrollDown(delta)
 		}
 	case 2:
 		if m.selectedTable != "" {
 			if delta < 0 {
-				m.tableDetailVP.LineUp(-delta)
+				m.tableDetailVP.ScrollUp(-delta)
 			} else {
-				m.tableDetailVP.LineDown(delta)
+				m.tableDetailVP.ScrollDown(delta)
 			}
 		} else if vis := m.visibleTables(); len(vis) > 0 {
 			m.tableCursor = max(0, min(len(vis)-1, m.tableCursor+delta))
@@ -682,9 +681,9 @@ func (m dashboardModel) scrollRight(delta int) (tea.Model, tea.Cmd) {
 		}
 	case 3:
 		if delta < 0 {
-			m.queryVP.LineUp(-delta)
+			m.queryVP.ScrollUp(-delta)
 		} else {
-			m.queryVP.LineDown(delta)
+			m.queryVP.ScrollDown(delta)
 		}
 	}
 	return m, nil

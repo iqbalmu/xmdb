@@ -69,7 +69,9 @@ func runRemove(name string) error {
 	running, _ := dockerMgr.IsContainerRunning(ctx, db.ContainerID, db.ContainerName)
 	if running {
 		color.White("  Stopping container...")
-		dockerMgr.StopContainer(ctx, db.ContainerID, db.ContainerName)
+		if err := dockerMgr.StopContainer(ctx, db.ContainerID, db.ContainerName); err != nil {
+			color.Yellow("  Warning: Could not stop container: %v", err)
+		}
 	}
 
 	color.White("  Removing container...")

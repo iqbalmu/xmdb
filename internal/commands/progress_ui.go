@@ -209,7 +209,7 @@ func (u *cliProgressUI) renderActiveLocked() {
 	if u.hasPct {
 		b.WriteByte(' ')
 		b.WriteString(progress.RenderBar(u.pct, 16))
-		b.WriteString(fmt.Sprintf(" %.0f%%", u.pct))
+		fmt.Fprintf(&b, " %.0f%%", u.pct)
 	}
 	if u.detail != "" {
 		b.WriteByte(' ')

@@ -217,9 +217,10 @@ func extractCallArg(s string) string {
 			continue
 		}
 		if inStr != 0 {
-			if c == '\\' {
+			switch c {
+			case '\\':
 				escaped = true
-			} else if c == inStr {
+			case inStr:
 				inStr = 0
 			}
 			continue
@@ -228,9 +229,10 @@ func extractCallArg(s string) string {
 			inStr = c
 			continue
 		}
-		if c == '(' {
+		switch c {
+		case '(':
 			depth++
-		} else if c == ')' {
+		case ')':
 			depth--
 			if depth == 0 {
 				return strings.TrimSpace(s[:i])

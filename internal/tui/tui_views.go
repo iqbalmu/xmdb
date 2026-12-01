@@ -505,7 +505,7 @@ func (m dashboardModel) renderRightPane(width, height int) string {
 			if e.running {
 				badge = styleBadgeRun.Render("● running")
 			}
-			groupBody.WriteString(fmt.Sprintf("  %s  %-22s  %s\n", badge, e.db.Name, providerBadge(e.db.Provider)+styleMutedText.Render(fmt.Sprintf(":%d", e.db.Port))))
+			fmt.Fprintf(&groupBody, "  %s  %-22s  %s\n", badge, e.db.Name, providerBadge(e.db.Provider)+styleMutedText.Render(fmt.Sprintf(":%d", e.db.Port)))
 		}
 		gb.WriteString(styleSectionCard.Width(max(30, innerW-2)).Render(strings.TrimRight(groupBody.String(), "\n")) + "\n\n")
 		gb.WriteString(renderKeycapHints([]keyHint{

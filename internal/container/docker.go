@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
@@ -410,7 +411,8 @@ func (d *DockerManager) Exec(ctx context.Context, containerID, containerName str
 		go func() {
 			_, err := io.Copy(resp.Conn, stdin)
 			if err == nil {
-				resp.CloseWrite()
+				// Half-close stdin so the remote command sees EOF.
+				_ = resp.CloseWrite()
 			}
 			stdinErr <- err
 		}()
@@ -489,7 +491,7 @@ func (d *DockerManager) ExecInteractive(ctx context.Context, containerID, contai
 
 	go func() {
 		_, _ = io.Copy(resp.Conn, os.Stdin)
-		resp.CloseWrite()
+		_ = resp.CloseWrite()
 	}()
 
 	if err := <-outDone; err != nil {
@@ -509,7 +511,7 @@ func (d *DockerManager) ExecInteractive(ctx context.Context, containerID, contai
 // VolumeExists reports whether a named volume exists.
 func (d *DockerManager) VolumeExists(ctx context.Context, name string) (bool, error) {
 	_, err := d.client.VolumeInspect(ctx, name)
-	if client.IsErrNotFound(err) {
+	if cerrdefs.IsNotFound(err) {
 		return false, nil
 	}
 	if err != nil {

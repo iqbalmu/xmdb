@@ -5,8 +5,6 @@ import (
 	"github.com/iqbalmu/xmdb/internal/state"
 )
 
-const globalGroupLabel = service.GlobalGroupLabel
-
 func groupLabel(group string) string {
 	return service.GroupLabel(group)
 }

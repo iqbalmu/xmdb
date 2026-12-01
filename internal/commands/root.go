@@ -1,13 +1,20 @@
 package commands
 
 import (
+	"runtime/debug"
+	"strings"
+
 	"github.com/iqbalmu/xmdb/internal/commands/provider"
 	"github.com/iqbalmu/xmdb/internal/commands/table"
 	"github.com/spf13/cobra"
 )
 
 var (
-	Version     = "1.0.0"
+	// Version is stamped at link time by goreleaser and the Dockerfile
+	// (-ldflags -X ...commands.Version=x.y.z). Unset builds fall back to
+	// the module version stamped by `go install`, or "dev".
+	Version = "dev"
+
 	runtimeMode string
 	verboseMode bool
 )
@@ -28,7 +35,22 @@ func Execute() error {
 	return rootCmd.Execute()
 }
 
+// versionFromBuildInfo reads the version stamped into the binary: the
+// module version for `go install pkg@version` builds, or a VCS pseudo-version
+// (base-timestamp-commit+dirty) when built from a git checkout. Falls back
+// to "dev" when neither is available.
+func versionFromBuildInfo() string {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok || bi.Main.Version == "" || bi.Main.Version == "(devel)" {
+		return "dev"
+	}
+	return strings.TrimPrefix(bi.Main.Version, "v")
+}
+
 func init() {
+	if Version == "dev" {
+		Version = versionFromBuildInfo()
+	}
 	rootCmd.PersistentFlags().StringVar(&runtimeMode, "runtime", "auto", "Container daemon to connect to (auto, docker, podman)")
 	rootCmd.PersistentFlags().BoolVarP(&verboseMode, "verbose", "v", false, "Show detailed progress logs (Docker layers, restore/seed output)")
 	rootCmd.AddCommand(versionCmd)

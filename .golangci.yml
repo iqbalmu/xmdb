@@ -1,0 +1,46 @@
+version: "2"
+
+linters:
+  # default: errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  enable:
+    - copyloopvar # flags redundant Go <1.22 loop-variable copies
+    - errorlint # comparisons that break errors.Is/As and non-%w wrapping
+    - misspell # typos in comments and strings
+    - unconvert # unnecessary type conversions
+  settings:
+    errcheck:
+      # The ignored returns below are deliberate CLI patterns, not bugs:
+      # terminal output is not actionable, and cleanup close/remove is
+      # best-effort (the std-error-handling preset already covers plain
+      # .Close / os.Remove / fmt.Print calls). Everything else must be
+      # handled.
+      exclude-functions:
+        - (*github.com/fatih/color.Color).Print
+        - (*github.com/fatih/color.Color).Printf
+        - (*github.com/fatih/color.Color).Println
+        - golang.org/x/term.Restore
+        # Table rendering to stdout.
+        - (*github.com/olekukonko/tablewriter.Table).Bulk
+        - (*github.com/olekukonko/tablewriter.Table).Render
+        # Driver logger is deliberately silenced.
+        - github.com/go-sql-driver/mysql.SetLogger
+  exclusions:
+    generated: lax
+    presets:
+      # Classic v1 defaults: deferred .Close, os.Remove, fmt.Print* —
+      # best-effort calls where the error is not actionable.
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+
+issues:
+  # Don't cap identical findings; the whole point of lint is a full list.
+  max-issues-per-linter: 0
+  max-same-issues: 0
+
+formatters:
+  enable:
+    - gofmt

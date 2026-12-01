@@ -365,7 +365,7 @@ func renderSnapshotsModal(st snapshotModalState, width int) string {
 	}
 
 	if st.mode == "clone" && st.selectedSnap != nil {
-		b.WriteString(fmt.Sprintf("\n\nClone snapshot '%s' into new database name:\n", st.selectedSnap.Name))
+		fmt.Fprintf(&b, "\n\nClone snapshot '%s' into new database name:\n", st.selectedSnap.Name)
 		b.WriteString(st.input.View() + "\n")
 		if st.errMsg != "" {
 			b.WriteString("\n" + styleErrorText.Render(st.errMsg) + "\n")
@@ -429,25 +429,25 @@ func renderDoctorModal(st doctorModalState, width int) string {
 		if !r.Healthy {
 			healthBadge = stylePillWarning.Render("ISSUES FOUND")
 		}
-		b.WriteString(fmt.Sprintf("%s %s   %s %s\n", styleLabel.Render("Runtime:"), rtBadge, styleLabel.Render("Overall:"), healthBadge))
-		b.WriteString(fmt.Sprintf("%s %d\n\n", styleLabel.Render("Managed DBs:"), r.DatabasesCount))
+		fmt.Fprintf(&b, "%s %s   %s %s\n", styleLabel.Render("Runtime:"), rtBadge, styleLabel.Render("Overall:"), healthBadge)
+		fmt.Fprintf(&b, "%s %d\n\n", styleLabel.Render("Managed DBs:"), r.DatabasesCount)
 
 		if r.RuntimeError != "" {
 			b.WriteString(styleErrorText.Render("  "+r.RuntimeError) + "\n\n")
 		}
-		b.WriteString(fmt.Sprintf("  Stale states:       %d\n", len(r.StaleStates)))
+		fmt.Fprintf(&b, "  Stale states:       %d\n", len(r.StaleStates))
 		for _, s := range r.StaleStates {
 			b.WriteString(styleMutedText.Render(fmt.Sprintf("    - %s (missing container %s)\n", s.Name, s.ContainerName)))
 		}
-		b.WriteString(fmt.Sprintf("  Orphan containers:  %d\n", len(r.OrphanContainers)))
+		fmt.Fprintf(&b, "  Orphan containers:  %d\n", len(r.OrphanContainers))
 		for _, c := range r.OrphanContainers {
 			b.WriteString(styleMutedText.Render(fmt.Sprintf("    - %s (%s)\n", c.Name, c.State)))
 		}
-		b.WriteString(fmt.Sprintf("  Orphan volumes:     %d\n", len(r.OrphanVolumes)))
+		fmt.Fprintf(&b, "  Orphan volumes:     %d\n", len(r.OrphanVolumes))
 		for _, v := range r.OrphanVolumes {
 			b.WriteString(styleMutedText.Render(fmt.Sprintf("    - %s\n", v)))
 		}
-		b.WriteString(fmt.Sprintf("  Port conflicts:     %d\n", len(r.PortConflicts)))
+		fmt.Fprintf(&b, "  Port conflicts:     %d\n", len(r.PortConflicts))
 		for _, pc := range r.PortConflicts {
 			b.WriteString(styleWarningText.Render(fmt.Sprintf("    - port %d (%s): %s\n", pc.Port, pc.DatabaseName, pc.Reason)))
 		}
@@ -885,13 +885,13 @@ func (m dashboardModel) updatePowerModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 			m.modal = modalNone
 			return m, nil
 		case "up", "k":
-			m.rowInspectState.vp.LineUp(1)
+			m.rowInspectState.vp.ScrollUp(1)
 		case "down", "j":
-			m.rowInspectState.vp.LineDown(1)
+			m.rowInspectState.vp.ScrollDown(1)
 		case "pgup":
-			m.rowInspectState.vp.LineUp(8)
+			m.rowInspectState.vp.ScrollUp(8)
 		case "pgdown":
-			m.rowInspectState.vp.LineDown(8)
+			m.rowInspectState.vp.ScrollDown(8)
 		case "c":
 			if err := clipboard.WriteAll(m.rowInspectState.jsonStr); err != nil {
 				return m, m.setToast(fmt.Sprintf("Clipboard error: %v", err), true)

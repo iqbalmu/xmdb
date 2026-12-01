@@ -164,22 +164,6 @@ func runCreate(args []string) (bool, error) {
 	return true, nil
 }
 
-// Steps of the guided create flow, in prompt order.
-const (
-	stepName = iota
-	stepProvider
-	stepVersion
-	stepPort
-	stepGroup
-	stepRootPassword
-	stepAskUser
-	stepUsername
-	stepUserPassword
-	stepSeed
-	stepReview
-	stepDone
-)
-
 func promptCreate(
 	stateMgr *state.Manager,
 	dbName, provider, version *string,

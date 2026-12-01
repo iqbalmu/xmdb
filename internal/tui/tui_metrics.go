@@ -191,24 +191,24 @@ func renderLiveMetricsCard(m *dbMetrics) string {
 	}
 	var b strings.Builder
 	b.WriteString(lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render("Live Metrics") + "\n")
-	b.WriteString(fmt.Sprintf("%s %s %.1f%%\n",
+	fmt.Fprintf(&b, "%s %s %.1f%%\n",
 		styleLabel.Render("CPU:"),
 		renderMetricBar(m.CPUPercent, 14),
 		m.CPUPercent,
-	))
+	)
 	memInfo := formatMetricBytes(m.MemUsage)
 	if m.MemLimit > 0 {
 		memInfo = fmt.Sprintf("%s / %s (%.1f%%)", formatMetricBytes(m.MemUsage), formatMetricBytes(m.MemLimit), m.MemPercent)
 	}
-	b.WriteString(fmt.Sprintf("%s %s %s\n",
+	fmt.Fprintf(&b, "%s %s %s\n",
 		styleLabel.Render("Memory:"),
 		renderMetricBar(m.MemPercent, 14),
 		memInfo,
-	))
-	b.WriteString(fmt.Sprintf("%s %s\n", styleLabel.Render("Uptime:"), formatUptime(m.Uptime)))
+	)
+	fmt.Fprintf(&b, "%s %s\n", styleLabel.Render("Uptime:"), formatUptime(m.Uptime))
 	if m.ActiveConns >= 0 {
-		b.WriteString(fmt.Sprintf("%s %d\n", styleLabel.Render("Connections:"), m.ActiveConns))
+		fmt.Fprintf(&b, "%s %d\n", styleLabel.Render("Connections:"), m.ActiveConns)
 	}
-	b.WriteString(fmt.Sprintf("%s %d (press 'S' to manage)\n", styleLabel.Render("Snapshots:"), m.SnapshotCount))
+	fmt.Fprintf(&b, "%s %d (press 'S' to manage)\n", styleLabel.Render("Snapshots:"), m.SnapshotCount)
 	return b.String()
 }

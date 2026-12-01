@@ -1,4 +1,4 @@
-.PHONY: build run install clean test docker-build docker-run
+.PHONY: build run install clean test lint docker-build docker-run
 
 # Binary name
 BINARY_NAME=xmdb
@@ -28,6 +28,10 @@ clean:
 # Run tests
 test:
 	go test -v ./...
+
+# Lint (config in .golangci.yml; install: https://golangci-lint.run)
+lint:
+	golangci-lint run
 
 # Build Docker image
 docker-build:

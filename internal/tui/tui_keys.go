@@ -767,14 +767,15 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.focusPane != 1 {
 			return m, nil
 		}
-		if m.activeTab == 0 {
+		switch m.activeTab {
+		case 0:
 			if sel := m.selected(); sel != nil && sel.connStr != "" {
 				if err := clipboard.WriteAll(sel.connStr); err != nil {
 					return m, m.setToast(fmt.Sprintf("Clipboard error: %v", err), true)
 				}
 				return m, m.setToast(fmt.Sprintf("Copied connection string for '%s'", sel.db.Name), false)
 			}
-		} else if m.activeTab == 3 {
+		case 3:
 			if m.queryResult == nil {
 				return m, m.setToast("Run a query before copying", true)
 			}

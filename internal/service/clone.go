@@ -223,13 +223,16 @@ func streamCloneData(ctx context.Context, dockerMgr *container.DockerManager, sn
 	res, restoreErr := dockerMgr.Exec(ctx, target.ContainerID, target.ContainerName, restoreCmd, pr, io.Discard)
 	if restoreErr != nil {
 		_ = pr.CloseWithError(restoreErr)
-		<-dumpErrCh
+		// Drain the dump goroutine; its error was already fed into the
+		// pipe via CloseWithError, and the restore error is the
+		// actionable one.
+		<-dumpErrCh //nolint:errcheck // see comment above
 		return fmt.Errorf("restoring into target '%s': %w", target.Name, restoreErr)
 	}
 	if res.ExitCode != 0 {
 		err := fmt.Errorf("restoring into target '%s' (exit %d):\n%s", target.Name, res.ExitCode, res.Stderr)
 		_ = pr.CloseWithError(err)
-		<-dumpErrCh
+		<-dumpErrCh //nolint:errcheck // drain, see comment above
 		return err
 	}
 	_ = pr.Close()

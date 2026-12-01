@@ -281,7 +281,7 @@ func WaitForDatabase(ctx context.Context, dockerMgr *container.DockerManager, co
 		if time.Now().After(deadline) {
 			logs, tailErr := dockerMgr.TailLogs(ctx, containerID, containerName, 10)
 			if tailErr == nil && logs != "" {
-				return fmt.Errorf("timeout after %v waiting for database (last error: %v); container log tail:\n%s", timeout, lastErr, indentBlock(logs))
+				return fmt.Errorf("timeout after %v waiting for database (last error: %w); container log tail:\n%s", timeout, lastErr, indentBlock(logs))
 			}
 			return fmt.Errorf("timeout after %v waiting for database (last error: %w); inspect the container with: docker logs %s", timeout, lastErr, containerName)
 		}

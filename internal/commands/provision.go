@@ -12,16 +12,8 @@ const defaultUsername = service.DefaultUsername
 
 type createOptions = service.CreateOptions
 
-func provisionDatabase(ctx context.Context, stateMgr *state.Manager, opts createOptions, onProgress func(string)) (*state.Database, *providers.DBConfig, error) {
-	return service.ProvisionDatabase(ctx, runtimeMode, stateMgr, opts, onProgress)
-}
-
 func provisionAndSeedDatabase(ctx context.Context, stateMgr *state.Manager, opts createOptions, onProgress func(string)) (*state.Database, *providers.DBConfig, int, error) {
 	return service.ProvisionAndSeedDatabase(ctx, runtimeMode, stateMgr, opts, onProgress)
-}
-
-func rollbackProvisionedDatabase(ctx context.Context, stateMgr *state.Manager, dbState *state.Database) {
-	service.RollbackProvisionedDatabase(ctx, runtimeMode, stateMgr, dbState)
 }
 
 func dbNameValidator(m *state.Manager) func(string) error { return service.DBNameValidator(m) }

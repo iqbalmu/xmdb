@@ -15,7 +15,6 @@ var (
 	colorMuted     = lipgloss.Color("241") // gray
 	colorSubtle    = lipgloss.Color("238") // dark border
 	colorHighlight = lipgloss.Color("236") // selected row bg
-	colorSurface   = lipgloss.Color("235") // subtle bar surface
 	colorBright    = lipgloss.Color("15")  // bright white
 
 	styleHeader = lipgloss.NewStyle().
@@ -23,10 +22,6 @@ var (
 			Foreground(colorBright).
 			Background(lipgloss.Color("24")).
 			Padding(0, 1)
-
-	styleHeaderBar = lipgloss.NewStyle().
-			Background(colorSurface).
-			Foreground(lipgloss.Color("252"))
 
 	stylePane = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
@@ -147,10 +142,6 @@ var (
 
 	styleBackdropDim = lipgloss.NewStyle().
 				Foreground(lipgloss.Color("239"))
-
-	styleHelpBar = lipgloss.NewStyle().
-			Foreground(colorMuted).
-			Padding(0, 1)
 
 	styleContextPill = lipgloss.NewStyle().
 				Bold(true).

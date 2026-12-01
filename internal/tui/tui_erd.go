@@ -729,20 +729,6 @@ func formatTableOverviewDiagram(tables []string, graph *tableSchemaGraph, cursor
 	return res.canvas.renderWindow(0, 0, max(maxWidth, res.canvas.w), res.canvas.h), res.cursorRect.y
 }
 
-func joinWithGap(items []string, gap string) []string {
-	if len(items) <= 1 {
-		return items
-	}
-	res := make([]string, 0, len(items)*2-1)
-	for i, it := range items {
-		if i > 0 {
-			res = append(res, gap)
-		}
-		res = append(res, it)
-	}
-	return res
-}
-
 func formatTableDetailDiagram(detail *tableDetail, graph *tableSchemaGraph, showFields bool, maxWidth int) string {
 	if detail == nil {
 		return ""

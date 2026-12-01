@@ -59,10 +59,10 @@ func fetchTableDetailWithOpts(ctx context.Context, runtimeMode string, dbState *
 			ttlStr = "missing"
 		}
 		var b strings.Builder
-		b.WriteString(fmt.Sprintf("Key:   %s\n", kvDetail.Key))
-		b.WriteString(fmt.Sprintf("Type:  %s\n", kvDetail.Type))
-		b.WriteString(fmt.Sprintf("TTL:   %s\n", ttlStr))
-		b.WriteString(fmt.Sprintf("Size:  %d\n\n", kvDetail.Size))
+		fmt.Fprintf(&b, "Key:   %s\n", kvDetail.Key)
+		fmt.Fprintf(&b, "Type:  %s\n", kvDetail.Type)
+		fmt.Fprintf(&b, "TTL:   %s\n", ttlStr)
+		fmt.Fprintf(&b, "Size:  %d\n\n", kvDetail.Size)
 		b.WriteString("Value:\n")
 		b.WriteString(prettyMaybeJSON(kvDetail.Value))
 		return &tableDetail{

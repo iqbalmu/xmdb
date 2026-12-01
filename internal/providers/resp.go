@@ -493,7 +493,7 @@ func (v respValue) format(indent int) string {
 			if i > 0 {
 				b.WriteByte('\n')
 			}
-			b.WriteString(fmt.Sprintf("%s%d) %s", pad, i+1, strings.TrimSpace(el.format(indent+1))))
+			fmt.Fprintf(&b, "%s%d) %s", pad, i+1, strings.TrimSpace(el.format(indent+1)))
 		}
 		return b.String()
 	default:
@@ -642,19 +642,14 @@ func readRESPValueDepth(r *bufio.Reader, depth int) (respValue, error) {
 
 func readRESPLine(r *bufio.Reader) (string, error) {
 	var sb strings.Builder
-	for {
-		chunk, err := r.ReadString('\n')
-		sb.WriteString(chunk)
-		if err == nil {
-			break
-		}
-		if sb.Len() > respMaxLineLen {
-			return "", fmt.Errorf("RESP line exceeds %d bytes", respMaxLineLen)
-		}
-		if err != io.EOF {
-			return "", err
-		}
-		break
+	chunk, err := r.ReadString('\n')
+	sb.WriteString(chunk)
+	if err == nil {
+		// Complete line; fall through to trimming.
+	} else if sb.Len() > respMaxLineLen {
+		return "", fmt.Errorf("RESP line exceeds %d bytes", respMaxLineLen)
+	} else if err != io.EOF {
+		return "", err
 	}
 	line := strings.TrimSuffix(strings.TrimSuffix(sb.String(), "\n"), "\r")
 	if len(line) > respMaxLineLen {

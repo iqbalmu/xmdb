@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- `xmdb version` now reports the real build version: goreleaser/Docker builds keep their stamped version, `go install` builds read the module version from the Go build info, and plain source builds fall back to a VCS pseudo-version (commit hash + dirty state) or `dev` instead of a hardcoded `1.0.0`.
+
+### Added
+- golangci-lint (`.golangci.yml`, `make lint`) and a lint step in CI, replacing the previous vet-only setup. The initial pass cleaned up 219 findings: dead code removed, deprecated APIs replaced (`viewport.LineUp/LineDown` → `ScrollUp/ScrollDown`, `client.IsErrNotFound` → `cerrdefs.IsNotFound`), error wrapping fixed (`%w`), and unchecked `StopContainer`/dump errors now surfaced or explicitly drained.
+
 ## [2.0.0] - 2026-11-24
 
 ### Added
