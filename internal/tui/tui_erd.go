@@ -370,27 +370,28 @@ func buildTableOverviewERDWithZoom(tables []string, graph *tableSchemaGraph, cur
 	compactW := 26
 	colGap := 12
 	rowGap := 3
+
+	// Grid structure depends only on the table count: zooming must scale the
+	// drawing without reflowing which tables sit next to each other.
 	colsPerRow := 2
 	if len(ordered) >= 7 {
 		colsPerRow = 3
 	}
+	if len(ordered) >= 14 {
+		colsPerRow = 4
+	}
 
 	switch zoom {
-	case 0: // Zoom out (overview minimap)
+	case 0: // Zoom out (overview minimap): tighter spacing, smaller boxes
 		boxW = 22
 		compactW = 22
 		colGap = 6
 		rowGap = 2
-		colsPerRow = 3
-		if len(ordered) >= 10 {
-			colsPerRow = 4
-		}
-	case 2: // Zoom in (detailed)
+	case 2: // Zoom in (detailed): bigger boxes, wider gaps
 		boxW = 46
 		compactW = 32
 		colGap = 14
 		rowGap = 4
-		colsPerRow = 2
 	}
 	if len(ordered) == 1 {
 		colsPerRow = 1
@@ -424,8 +425,20 @@ func buildTableOverviewERDWithZoom(tables []string, graph *tableSchemaGraph, cur
 				lines = []string{"(no columns)"}
 			} else {
 				innerW := boxW - 4
+				// Measure the real name/type widths once, then split the row
+				// budget by content: the type gets the room it needs and the
+				// name truncates first, instead of fixed slices that always
+				// cut long Postgres types like "timestamp without time zone".
+				maxName, maxType := 0, 0
+				for _, col := range cols {
+					maxName = max(maxName, lipgloss.Width(col.name))
+					maxType = max(maxType, lipgloss.Width(col.dataType))
+				}
 				if zoom == 2 {
-					nameW := max(10, innerW-22)
+					// Row: keyTag(2) + name + type + nullTag(4) + 3 spaces.
+					budget := innerW - 9
+					nameW := max(8, min(maxName, budget-8))
+					typeW := max(6, budget-nameW)
 					for _, col := range cols {
 						keyTag := "  "
 						if strings.Contains(col.key, "PK") {
@@ -440,17 +453,20 @@ func buildTableOverviewERDWithZoom(tables []string, graph *tableSchemaGraph, cur
 							cName = ansi.Truncate(cName, nameW-1, "…")
 						}
 						dType := col.dataType
-						if lipgloss.Width(dType) > 12 {
-							dType = ansi.Truncate(dType, 11, "…")
+						if lipgloss.Width(dType) > typeW {
+							dType = ansi.Truncate(dType, typeW-1, "…")
 						}
 						nullTag := "NN"
 						if col.nullable {
 							nullTag = "NULL"
 						}
-						lines = append(lines, fmt.Sprintf("%s %-*s %-12s %s", keyTag, nameW, cName, dType, nullTag))
+						lines = append(lines, fmt.Sprintf("%s %-*s %-*s %s", keyTag, nameW, cName, typeW, dType, nullTag))
 					}
 				} else {
-					nameW := max(8, innerW-12)
+					// Row: keyTag(2) + name + type + 2 spaces.
+					budget := innerW - 4
+					nameW := max(8, min(maxName, budget-8))
+					typeW := max(6, budget-nameW)
 					for _, col := range cols {
 						keyTag := "  "
 						if strings.Contains(col.key, "PK") {
@@ -465,10 +481,10 @@ func buildTableOverviewERDWithZoom(tables []string, graph *tableSchemaGraph, cur
 							cName = ansi.Truncate(cName, nameW-1, "…")
 						}
 						dType := col.dataType
-						if lipgloss.Width(dType) > 8 {
-							dType = ansi.Truncate(dType, 7, "…")
+						if lipgloss.Width(dType) > typeW {
+							dType = ansi.Truncate(dType, typeW-1, "…")
 						}
-						lines = append(lines, fmt.Sprintf("%s %-*s %s", keyTag, nameW, cName, dType))
+						lines = append(lines, fmt.Sprintf("%s %-*s %-*s", keyTag, nameW, cName, typeW, dType))
 					}
 				}
 			}
@@ -763,6 +779,16 @@ func formatTableDetailDiagram(detail *tableDetail, graph *tableSchemaGraph, show
 		if len(cols) == 0 {
 			body.WriteString("\n" + styleMutedText.Render("(no fields)"))
 		} else {
+			// Split the width budget by measured content: the type keeps
+			// what it needs, the name truncates first.
+			maxName, maxType := 0, 0
+			for _, col := range cols {
+				maxName = max(maxName, lipgloss.Width(col.name))
+				maxType = max(maxType, lipgloss.Width(col.dataType))
+			}
+			budget := innerW - 7 // tag(3) + 3 spaces + null side
+			nameW := max(8, min(maxName, budget-8))
+			typeW := max(6, budget-nameW)
 			for _, col := range cols {
 				tag := "   "
 				if col.key != "" {
@@ -772,10 +798,15 @@ func formatTableDetailDiagram(detail *tableDetail, graph *tableSchemaGraph, show
 				if col.nullable {
 					nullStr = "NULL"
 				}
-				line := fmt.Sprintf("%s %-18s %-14s %s", tag, col.name, col.dataType, nullStr)
-				if lipgloss.Width(line) > innerW {
-					line = ansi.Truncate(line, innerW-1, "…")
+				cName := col.name
+				if lipgloss.Width(cName) > nameW {
+					cName = ansi.Truncate(cName, nameW-1, "…")
 				}
+				dType := col.dataType
+				if lipgloss.Width(dType) > typeW {
+					dType = ansi.Truncate(dType, typeW-1, "…")
+				}
+				line := fmt.Sprintf("%s %-*s %-*s %s", tag, nameW, cName, typeW, dType, nullStr)
 				body.WriteString("\n" + line)
 			}
 		}
