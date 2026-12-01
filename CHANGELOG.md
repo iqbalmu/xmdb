@@ -5,24 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.1.0] - 2026-12-01
+
+### Security
+- **Project manifest hardening** (`xmdb.yaml`): instance names must match the database-name charset, `env_file` must stay relative and inside the project directory, and env keys reject execution-sensitive names (`PATH`, `LD_*`, `BASH_ENV`, `XMDB_*`, …), so a cloned manifest cannot override the host child environment of `xmdb run` or append credentials to arbitrary host files.
+- **Project ownership binding**: `xmdb up` / `down` / `env` refuse instances whose recorded owner differs from the acting manifest, so a foreign manifest can no longer stop, remove, reseed, or export the credentials of an unrelated database; `xmdb down --remove` now enumerates the target instances before confirming.
+- **RESP parser bounds**: server-supplied bulk/array lengths, nesting depth, and inline line length are bounded, so a hostile Redis/Valkey container reply returns an error instead of panicking.
+- Related hardening: `formatEnvValue` escapes `$` and backticks, `SeedDatabase` keeps the pre-restore safety snapshot, and the TUI doctor quick-fix requires a second key press.
+
+### Added
+- **MongoDB direct driver**: the data explorer and query views use the MongoDB Go driver instead of shelling out to `mongosh`.
+- **CLI/TUI progress bars**: step-by-step progress with per-layer pull bars, pane loading states, and an activity log; `--verbose` shows Docker layers and restore/seed output.
+- Selectable group list in the edit-database modal, Quick Create, and a polished, responsive dashboard layout.
+- golangci-lint (`.golangci.yml`, `make lint`) and a lint step in CI, replacing the previous vet-only setup. The initial pass cleaned up 219 findings: dead code removed, deprecated APIs replaced (`viewport.LineUp/LineDown` → `ScrollUp/ScrollDown`, `client.IsErrNotFound` → `cerrdefs.IsNotFound`), error wrapping fixed (`%w`), and unchecked `StopContainer`/dump errors now surfaced or explicitly drained.
+- Tests for the Docker layer (`internal/container`), previously untested: a fake Docker Engine API over `httptest` drives the real SDK client through endpoint probing order, inspect/status ref selection, volume lookup paths, prefix listing, stdcopy log demux, the CPU/memory stats formulas, and the full hijacked exec streaming path.
+- Service-layer tests for backup, clone, provision, restore, and seed behind a fake Docker Engine API, including the concurrent dump→restore pipe flow of streaming clones.
+- **ClickHouse provider**: lifecycle, native-protocol readiness, interactive `clickhouse-client` shell, SQL exec/table inspection via `clickhouse-go/v2`, and URL-escaped connection strings. Ships without snapshot/backup for now (no portable dump command in the image) — callers get a clear "does not support" error.
+- Refactored MariaDB into a shared MySQL family provider and guarded every per-engine difference (binary names, env prefix, defaults) with `TestMySQLFamilyParameterization` (-192 duplicated lines).
+- Split the 643-line `handleNormalKey` and 388-line `updatePowerModalKey` into small per-mode/per-tab handlers (largest new function: 95 lines).
+- Typed CLI exit codes: 2 = not found, 3 = conflict, 4 = no daemon, 5 = invalid input. Errors are wrapped with sentinel categories from `internal/apperrors`, so `errors.Is` works across the chain.
+- CI runs build/vet/tests on Go 1.25.x and 1.27.x (lint/format once). GoReleaser now also generates Homebrew cask and Scoop manifests; publishing is opt-in via tap tokens.
+- Roadmap section in the README.
 
 ### Fixed
 - `xmdb create` and `xmdb clone` with flags panicked before doing anything (`unable to redefine 'v' shorthand`): the root command's new `--verbose -v` alias collided with the documented `-v` shorthand for `--version` on those commands. Root keeps the long form only, plus a regression test that runs cobra's command-resolution path.
 - `xmdb create <bad-name>` now validates the name (and clone's target) **before** pulling images — invalid names fail fast with exit code 5 instead of a cryptic container-create error after a full pull.
 - **ClickHouse**: readiness now ensures the app database exists. The official image's entrypoint expands `CLICKHOUSE_DB` unquoted, so xmdb names with dashes never got created and `create` hung at readiness. `table describe`, the TUI schema/ERD loader, and the explorer column list use `system.columns` for ClickHouse (with backslash-escaped literals), and names in queries are escaped correctly.
 - `xmdb version` now reports the real build version: goreleaser/Docker builds keep their stamped version, `go install` builds read the module version from the Go build info, and plain source builds fall back to a VCS pseudo-version (commit hash + dirty state) or `dev` instead of a hardcoded `1.0.0`.
-
-### Added
-- golangci-lint (`.golangci.yml`, `make lint`) and a lint step in CI, replacing the previous vet-only setup. The initial pass cleaned up 219 findings: dead code removed, deprecated APIs replaced (`viewport.LineUp/LineDown` → `ScrollUp/ScrollDown`, `client.IsErrNotFound` → `cerrdefs.IsNotFound`), error wrapping fixed (`%w`), and unchecked `StopContainer`/dump errors now surfaced or explicitly drained.
-- Tests for the Docker layer (`internal/container`), previously untested: a fake Docker Engine API over `httptest` drives the real SDK client through endpoint probing order, inspect/status ref selection, volume lookup paths, prefix listing, stdcopy log demux, the CPU/memory stats formulas, and the full hijacked exec streaming path.
-- Refactored MariaDB into a shared MySQL family provider and guarded every per-engine difference (binary names, env prefix, defaults) with `TestMySQLFamilyParameterization` (-192 duplicated lines).
-- Split the 643-line `handleNormalKey` and 388-line `updatePowerModalKey` into small per-mode/per-tab handlers (largest new function: 95 lines).
-- **ClickHouse provider**: lifecycle, native-protocol readiness, interactive `clickhouse-client` shell, SQL exec/table inspection via `clickhouse-go/v2`, and URL-escaped connection strings. Ships without snapshot/backup for now (no portable dump command in the image) — callers get a clear "does not support" error.
-- Service-layer tests for backup, clone, provision, restore, and seed behind a fake Docker Engine API, including the concurrent dump→restore pipe flow of streaming clones.
-- Typed CLI exit codes: 2 = not found, 3 = conflict, 4 = no daemon, 5 = invalid input. Errors are wrapped with sentinel categories from `internal/apperrors`, so `errors.Is` works across the chain.
-- CI runs build/vet/tests on Go 1.25.x and 1.27.x (lint/format once). GoReleaser now also generates Homebrew cask and Scoop manifests; publishing is opt-in via tap tokens.
-- Roadmap section in the README.
 
 ## [2.0.0] - 2026-11-24
 
