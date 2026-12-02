@@ -31,6 +31,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			dy := m.erdDragLastY - msg.Y
 			if dx != 0 || dy != 0 {
 				m.erdDragMoved = true
+				m.erdFollow = false
 				m.panERD(dx, dy)
 				m.erdDragLastX = msg.X
 				m.erdDragLastY = msg.Y
@@ -64,7 +65,11 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 					}
 					m.lastERDClickTable = hit
 					m.lastERDClickAt = time.Now()
+					// Selecting a card is cursor navigation: re-enable follow
+					// and center the view on the clicked table.
+					m.erdFollow = true
 					m.renderTableOverviewToVP()
+					m.followERDCursor()
 				}
 			}
 			return m, nil
@@ -83,6 +88,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
+			m.erdFollow = false
 			m.panERD(0, -3)
 			return m, nil
 		}
@@ -99,6 +105,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
+			m.erdFollow = false
 			m.panERD(0, 3)
 			return m, nil
 		}
@@ -141,6 +148,8 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			if !stacked {
 				relX -= leftW + 4
 			}
+			// Tabs map from the left edge; the pane-number keycap sits past
+			// the last tab at the right edge, so clicks there match nothing.
 			if relX >= 0 {
 				tabs := m.tabLabels()
 				posX := 0

@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.2] - 2026-12-02
+
+### Changed
+- **TUI pane navigation is number-based**: `1` focuses the Sidebar and `2` the Right pane, from either side; Right-pane tabs cycle with `Tab`/`Shift+Tab` only. The old `h`/`l` and Left/Right-arrow pane switching, the `]`/`[` tab aliases, and the `1-4` jump-to-tab shortcuts are removed — arrows are now reserved for moving around (ERD grid selection, list cursors, scrolling). `Esc` still returns to the Sidebar, and `0` keeps its zoom/scroll reset roles.
+- **TUI chrome matches the new scheme**: tab labels drop their stale `[1]`-`[4]` digits, the Sidebar title carries a `1` keycap, the tab bar a `2` keycap (tab clicks skip it), and footer context labels show the pane number (`[1 Sidebar]`, `[2 Info]`, …).
+
+### Fixed
+- **ERD diagram**: the viewport no longer snaps back to the selected table on its own. Auto-follow used to run inside the render, so every 5-second periodic refresh yanked the view back while you were panning freely with Shift+Arrows, mouse drag, or wheel. Following is now explicit: manual pan silences it (status line shows "free pan — 0: recenter"), and any cursor movement, table click, or `0` re-enables it.
+- **ERD diagram**: cursor movement now matches the drawn grid. The grid lays tables out by relation order (`orderTablesForERD`), but Up/Down used to step the alphabetical list, so the selection jumped to visually unrelated cards. Navigation resolves through the same grid geometry the layout draws: Up/Down (`↑↓`/`k j`) move a full row keeping the column, Left/Right arrows move one column, PgUp/PgDn two rows; the ragged last row clamps instead of wrapping. Selection now also centers the view on the chosen card (edge-aligned when the card is larger than the pane).
+
 ## [2.1.1] - 2026-12-02
 
 ### Fixed

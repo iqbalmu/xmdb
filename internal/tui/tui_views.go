@@ -44,7 +44,6 @@ func (m *dashboardModel) renderTableOverviewToVP() {
 		return
 	}
 	w := max(24, m.tableOverviewVP.Width)
-	h := max(4, m.tableOverviewVP.Height)
 	focused := m.focusPane == 1
 
 	if kind == providers.EngineKV {
@@ -107,19 +106,10 @@ func (m *dashboardModel) renderTableOverviewToVP() {
 	if m.tableViewDiagram {
 		m.erdLayout = buildTableOverviewERDWithZoom(m.detailTables, m.tableSchema, m.tableCursor, focused, m.tableShowFields, m.erdZoom)
 		if m.erdLayout != nil && m.erdLayout.canvas != nil {
-			cr := m.erdLayout.cursorRect
-			if cr.w > 0 && cr.h > 0 {
-				if cr.x < m.erdXOffset {
-					m.erdXOffset = max(0, cr.x-2)
-				} else if cr.x+cr.w > m.erdXOffset+w {
-					m.erdXOffset = max(0, cr.x+cr.w-w+2)
-				}
-				if cr.y < m.erdYOffset {
-					m.erdYOffset = max(0, cr.y-1)
-				} else if cr.y+cr.h > m.erdYOffset+h {
-					m.erdYOffset = max(0, cr.y+cr.h-h+1)
-				}
-			}
+			// Clamp to canvas bounds only — never snap back to the selected
+			// table here. This render also runs after every periodic refresh,
+			// so auto-following the cursor would yank the viewport away from
+			// wherever the user panned; following is explicit (followERDCursor).
 			m.panERD(0, 0)
 		}
 		return
@@ -389,10 +379,14 @@ func (m dashboardModel) renderLeftPane(width, height int) string {
 	}
 
 	title := lipgloss.NewStyle().Bold(true).Foreground(colorPrimary).Render("Databases")
+	// The pane's number key sits at the right edge of the header line,
+	// sharing the row with the scroll arrows when they are visible.
+	right := paneKeycap(1)
 	if scrollArrows != "" {
-		gap := max(1, innerW-lipgloss.Width(title)-lipgloss.Width(scrollArrows))
-		title += strings.Repeat(" ", gap) + styleMutedText.Render(scrollArrows)
+		right = styleMutedText.Render(scrollArrows) + " " + right
 	}
+	gap := max(1, innerW-lipgloss.Width(title)-lipgloss.Width(right))
+	title += strings.Repeat(" ", gap) + right
 
 	var b strings.Builder
 	b.WriteString(title + "\n")
@@ -468,12 +462,19 @@ func (m dashboardModel) renderLeftPane(width, height int) string {
 func (m dashboardModel) tabLabels() []string {
 	switch m.selectedEngineKind() {
 	case providers.EngineKV:
-		return []string{"[1] Info", "[2] Logs", "[3] Keys", "[4] Console"}
+		return []string{"Info", "Logs", "Keys", "Console"}
 	case providers.EngineDocument:
-		return []string{"[1] Info", "[2] Logs", "[3] Collections", "[4] Query"}
+		return []string{"Info", "Logs", "Collections", "Query"}
 	default:
-		return []string{"[1] Info", "[2] Logs", "[3] Tables", "[4] Query"}
+		return []string{"Info", "Logs", "Tables", "Query"}
 	}
+}
+
+// paneKeycap renders the number keycap that names a pane's focus key: "1" for
+// the sidebar, "2" for the right pane — matching the number navigation keys.
+// Both panes draw it right-aligned at the edge of their header line.
+func paneKeycap(pane int) string {
+	return styleKeycap.Render(fmt.Sprintf("%d", pane))
 }
 
 func (m dashboardModel) renderRightPane(width, height int) string {
@@ -487,7 +488,16 @@ func (m dashboardModel) renderRightPane(width, height int) string {
 		}
 	}
 	innerW := max(20, width-4)
-	tabBar := strings.Join(tabParts, " ") + "\n" + styleTabDivider.Render(strings.Repeat("─", innerW))
+	// The pane's number key sits at the right edge of the tab bar; tab
+	// clicks still map from the left edge (see tui_mouse.go).
+	tabLine := strings.Join(tabParts, " ")
+	keycap := paneKeycap(2)
+	if gap := innerW - lipgloss.Width(tabLine) - lipgloss.Width(keycap); gap >= 1 {
+		tabLine += strings.Repeat(" ", gap) + keycap
+	} else {
+		tabLine += "  " + keycap
+	}
+	tabBar := tabLine + "\n" + styleTabDivider.Render(strings.Repeat("─", innerW))
 
 	paneStyle := stylePane
 	if m.focusPane == 1 {
@@ -736,13 +746,17 @@ func (m dashboardModel) renderTablesTab() string {
 			zoomLabel = "150%"
 		}
 		zoomBadge := stylePillMuted.Render("ZOOM:" + zoomLabel)
-		status := fmt.Sprintf("%s %s %s  •  +/-: zoom  •  Shift+Arrows: pan  •  v: view  •  f: fields", viewBadge, fieldsBadge, zoomBadge)
+		hint := "+/-: zoom  •  Shift+Arrows: pan  •  v: view  •  f: fields"
 		if m.erdLayout != nil && m.erdLayout.canvas != nil {
 			vw, vh := m.erdViewSize()
 			if m.erdLayout.canvas.w <= vw && m.erdLayout.canvas.h <= vh {
-				status = fmt.Sprintf("%s %s %s  •  +/-: zoom  •  diagram fits the pane — zoom in (+) to pan  •  v: view  •  f: fields", viewBadge, fieldsBadge, zoomBadge)
+				hint = "+/-: zoom  •  diagram fits the pane — zoom in (+) to pan  •  v: view  •  f: fields"
 			}
 		}
+		if !m.erdFollow {
+			hint += "  •  free pan — 0: recenter"
+		}
+		status := fmt.Sprintf("%s %s %s  •  Arrows: move  •  %s", viewBadge, fieldsBadge, zoomBadge, hint)
 		b.WriteString(styleMutedText.Render(status) + "\n")
 		if m.erdLayout != nil && m.erdLayout.canvas != nil {
 			w := max(24, m.tableOverviewVP.Width)
@@ -880,7 +894,7 @@ func renderResponsiveFooterBar(ctxLabel string, hints []keyHint, maxWidth int) s
 
 func (m dashboardModel) footerContextHints() (string, []keyHint) {
 	if m.focusPane == 0 {
-		return "[Sidebar]", []keyHint{
+		return "[1 Sidebar]", []keyHint{
 			{key: "↑/↓", label: "nav"},
 			{key: "s", label: "start/stop"},
 			{key: "n", label: "new"},
@@ -897,29 +911,29 @@ func (m dashboardModel) footerContextHints() (string, []keyHint) {
 
 	switch m.activeTab {
 	case 0:
-		return "[Info]", []keyHint{
+		return "[2 Info]", []keyHint{
 			{key: "c", label: "copy conn"},
 			{key: "p", label: "password"},
 			{key: "S", label: "snapshots"},
 			{key: "E", label: "edit"},
 			{key: "D", label: "doctor"},
-			{key: "1-4/Tab", label: "tab"},
+			{key: "Tab/S-Tab", label: "tab"},
 			{key: "Ctrl+P", label: "palette"},
 			{key: "?", label: "help"},
 		}
 	case 1:
-		return "[Logs]", []keyHint{
+		return "[2 Logs]", []keyHint{
 			{key: "↑/↓", label: "scroll"},
 			{key: "f", label: "follow"},
 			{key: "/", label: "search"},
 			{key: "n/N", label: "match"},
-			{key: "1-4/Tab", label: "tab"},
+			{key: "Tab/S-Tab", label: "tab"},
 			{key: "Ctrl+P", label: "palette"},
 			{key: "?", label: "help"},
 		}
 	case 2:
 		if m.selectedTable != "" {
-			return "[Table Detail]", []keyHint{
+			return "[2 Table Detail]", []keyHint{
 				{key: "↑/↓", label: "row"},
 				{key: "Enter", label: "inspect"},
 				{key: ",/.", label: "page"},
@@ -931,8 +945,8 @@ func (m dashboardModel) footerContextHints() (string, []keyHint) {
 			}
 		}
 		if m.tableViewDiagram && m.selectedEngineKind() == providers.EngineSQL {
-			return "[Tables ERD]", []keyHint{
-				{key: "↑/↓", label: "select"},
+			return "[2 Tables ERD]", []keyHint{
+				{key: "Arrows", label: "select"},
 				{key: "+/-", label: "zoom"},
 				{key: "Shift+Arrows", label: "pan"},
 				{key: "Enter", label: "explore"},
@@ -941,17 +955,17 @@ func (m dashboardModel) footerContextHints() (string, []keyHint) {
 				{key: "?", label: "help"},
 			}
 		}
-		return "[Tables]", []keyHint{
+		return "[2 Tables]", []keyHint{
 			{key: "↑/↓", label: "select"},
 			{key: "/", label: "filter"},
 			{key: "Enter", label: "explore"},
 			{key: "Q", label: "query"},
-			{key: "←/Esc", label: "sidebar"},
+			{key: "1/Esc", label: "sidebar"},
 			{key: "Ctrl+P", label: "palette"},
 			{key: "?", label: "help"},
 		}
 	case 3:
-		return "[Query]", []keyHint{
+		return "[2 Query]", []keyHint{
 			{key: "i/Enter", label: "edit"},
 			{key: "Ctrl+S", label: "save"},
 			{key: "Ctrl+O", label: "snippets"},
@@ -962,9 +976,9 @@ func (m dashboardModel) footerContextHints() (string, []keyHint) {
 			{key: "?", label: "help"},
 		}
 	default:
-		return "[Dashboard]", []keyHint{
-			{key: "←/Esc", label: "sidebar"},
-			{key: "1-4/Tab", label: "tab"},
+		return "[2 Dashboard]", []keyHint{
+			{key: "1/Esc", label: "sidebar"},
+			{key: "Tab/S-Tab", label: "tab"},
 			{key: "Ctrl+P", label: "palette"},
 			{key: "?", label: "help"},
 			{key: "q", label: "quit"},

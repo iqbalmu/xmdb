@@ -260,6 +260,11 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if model, cmd, handled := m.handleSidebarKey(msg); handled {
 		return model, cmd
 	}
+	// ERD keys come before pane/tab handling: in diagram mode the arrow keys
+	// walk the drawn grid, so they must not fall through to pane switching.
+	if model, cmd, handled := m.handleERDKey(msg); handled {
+		return model, cmd
+	}
 	if model, cmd, handled := m.handlePaneTabKey(msg); handled {
 		return model, cmd
 	}
@@ -270,9 +275,6 @@ func (m dashboardModel) handleNormalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return model, cmd
 	}
 	if model, cmd, handled := m.handleExplorerKey(msg); handled {
-		return model, cmd
-	}
-	if model, cmd, handled := m.handleERDKey(msg); handled {
 		return model, cmd
 	}
 	if model, cmd, handled := m.handleQueryKey(msg); handled {
@@ -447,21 +449,21 @@ func (m dashboardModel) handleSidebarKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bo
 
 func (m dashboardModel) handlePaneTabKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
 	switch msg.String() {
-	case "left", "h":
+	case "1":
 		m.focusPane = 0
 		if m.activeTab == 2 && m.selectedTable == "" {
 			m.renderTableOverviewToVP()
 		}
 		return m, nil, true
 
-	case "right", "l":
+	case "2":
 		m.focusPane = 1
 		if m.activeTab == 2 && m.selectedTable == "" {
 			m.renderTableOverviewToVP()
 		}
 		return m, nil, true
 
-	case "tab", "]":
+	case "tab":
 		if m.focusPane == 1 {
 			m.activeTab = (m.activeTab + 1) % tabCount
 			if m.activeTab == 0 {
@@ -471,19 +473,9 @@ func (m dashboardModel) handlePaneTabKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bo
 			return m, m.startLoadDetail(), true
 		}
 
-	case "shift+tab", "[":
+	case "shift+tab":
 		if m.focusPane == 1 {
 			m.activeTab = (m.activeTab + tabCount - 1) % tabCount
-			if m.activeTab == 0 {
-				m.refreshInfoViewport()
-				return m, loadMetricsCmd(m.runtimeMode, m.selected()), true
-			}
-			return m, m.startLoadDetail(), true
-		}
-
-	case "1", "2", "3", "4":
-		if m.focusPane == 1 {
-			m.activeTab = int(msg.String()[0] - '1')
 			if m.activeTab == 0 {
 				m.refreshInfoViewport()
 				return m, loadMetricsCmd(m.runtimeMode, m.selected()), true
@@ -711,9 +703,47 @@ func (m dashboardModel) handleExplorerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, b
 }
 
 func (m dashboardModel) handleERDKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+	inDiagramOverview := m.focusPane == 1 && m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram
+
+	// Spatial cursor movement over the drawn grid: plain arrows walk cards
+	// (up/down rows, left/right columns), Shift+Arrows pan the canvas.
+	// Navigation re-centers the view on the selection; panning is free and
+	// silences auto-follow until the cursor moves again.
+	if inDiagramOverview {
+		move := func(dCol, dRow int) {
+			if !m.erdMoveCursor(dCol, dRow) {
+				return
+			}
+			m.erdFollow = true
+			m.renderTableOverviewToVP()
+			m.followERDCursor()
+		}
+		switch msg.String() {
+		case "up", "k":
+			move(0, -1)
+			return m, nil, true
+		case "down", "j":
+			move(0, 1)
+			return m, nil, true
+		case "left":
+			move(-1, 0)
+			return m, nil, true
+		case "right":
+			move(1, 0)
+			return m, nil, true
+		case "pgup", "ctrl+u":
+			move(0, -2)
+			return m, nil, true
+		case "pgdown", "ctrl+d":
+			move(0, 2)
+			return m, nil, true
+		}
+	}
+
 	switch msg.String() {
 	case "shift+left", "<":
-		if m.focusPane == 1 && m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram && msg.String() == "shift+left" {
+		if inDiagramOverview && msg.String() == "shift+left" {
+			m.erdFollow = false
 			m.panERD(-8, 0)
 			return m, nil, true
 		}
@@ -724,7 +754,8 @@ func (m dashboardModel) handleERDKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) 
 		}
 
 	case "shift+right", ">":
-		if m.focusPane == 1 && m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram && msg.String() == "shift+right" {
+		if inDiagramOverview && msg.String() == "shift+right" {
+			m.erdFollow = false
 			m.panERD(8, 0)
 			return m, nil, true
 		}
@@ -737,40 +768,49 @@ func (m dashboardModel) handleERDKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) 
 		}
 
 	case "shift+up":
-		if m.focusPane == 1 && m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
+		if inDiagramOverview {
+			m.erdFollow = false
 			m.panERD(0, -3)
 			return m, nil, true
 		}
 
 	case "shift+down":
-		if m.focusPane == 1 && m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
+		if inDiagramOverview {
+			m.erdFollow = false
 			m.panERD(0, 3)
 			return m, nil, true
 		}
 
 	case "+", "=":
-		if m.focusPane == 1 && m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
+		if inDiagramOverview {
 			if m.erdZoom < 2 {
 				m.erdZoom++
 				m.renderTableOverviewToVP()
+				if m.erdFollow {
+					m.followERDCursor()
+				}
 			}
 			return m, nil, true
 		}
 
 	case "-":
-		if m.focusPane == 1 && m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
+		if inDiagramOverview {
 			if m.erdZoom > 0 {
 				m.erdZoom--
 				m.renderTableOverviewToVP()
+				if m.erdFollow {
+					m.followERDCursor()
+				}
 			}
 			return m, nil, true
 		}
 
 	case "0":
-		if m.focusPane == 1 && m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
+		if inDiagramOverview {
 			m.erdZoom = 1
 			m.erdXOffset = 0
 			m.erdYOffset = 0
+			m.erdFollow = true
 			m.renderTableOverviewToVP()
 			return m, nil, true
 		}

@@ -143,9 +143,9 @@ func renderHelpModal(width int) string {
 			title: "Navigation & Layout",
 			items: [][2]string{
 				{"↑/k, ↓/j", "Move selection / scroll"},
-				{"←/h, →/l", "Switch focus between Left & Right panes"},
+				{"1 / 2", "Focus Sidebar / Right pane (Esc returns to Sidebar)"},
+				{"Tab / Shift+Tab", "Cycle Right pane tab (Info/Logs/Tables/Query)"},
 				{"Enter / Space", "Expand/collapse group (or inspect table)"},
-				{"1-4, Tab/S-Tab", "Switch Right pane tab (Info/Logs/Tables/Query; also [/])"},
 				{"/", "Filter databases (Left) or search logs (Logs)"},
 			},
 		},
@@ -169,6 +169,8 @@ func renderHelpModal(width int) string {
 			title: "Data Explorer, Logs & Query",
 			items: [][2]string{
 				{"f / v", "Toggle log follow / table fields / diagram vs list"},
+				{"Arrows / j k", "ERD diagram: move selection (rows / columns)"},
+				{"Shift+Arrows", "ERD diagram: pan canvas (0 resets the view)"},
 				{", / .", "Previous / Next page in Data Explorer"},
 				{"W / o", "Filter (WHERE/JSON) / Cycle sort column in Data Explorer"},
 				{"Enter (Row)", "Open Row / JSON Inspector modal (c to copy JSON)"},

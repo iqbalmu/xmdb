@@ -171,20 +171,23 @@ Running `xmdb` without arguments opens the terminal dashboard:
 
 - **Left pane**: databases grouped by group name (collapsible with `Enter`/`Space`),
   live running status, and `/` filter.
-- **Right pane**: four adaptive tabs (`1`-`4`, `[`/`]`, or `Tab`):
-  - `1` **Info**: container status, host/port, credentials (`p` toggles password
+- **Pane focus**: `1` focuses the Left pane, `2` the Right pane (`Esc` returns
+  to the Left pane).
+- **Right pane**: four adaptive tabs (cycle with `Tab`/`Shift+Tab`):
+  - **Info**: container status, host/port, credentials (`p` toggles password
     visibility, `c` copies connection string), plus **Live Container Metrics**
     (CPU %, Memory bar, uptime, active connections, and snapshot count).
-  - `2` **Logs**: live container logs (`f` toggles auto-follow, `/` searches
+  - **Logs**: live container logs (`f` toggles auto-follow, `/` searches
     logs, `n`/`N` jumps between matches).
-  - `3` **Tables / Keys / Collections**: SQL engines show an interactive 2D ERD
-    diagram or list view (`v` toggles diagram/list, `f` toggles fields, `/`
-    filters, `+`/`-`/`0` zooms, `Shift+arrows` pans) plus a **Read-First Data
-    Explorer** (`Enter` explores rows with `,`/`.` pagination, `W` quick
-    `WHERE`/JSON filter, `o` column sort, and `Enter` **Row/JSON Inspector**).
+  - **Tables / Keys / Collections**: SQL engines show an interactive 2D ERD
+    diagram or list view (`v` toggles diagram/list, `f` toggles fields, arrows
+    move between cards, `/` filters, `+`/`-`/`0` zooms, `Shift+arrows` pans)
+    plus a **Read-First Data Explorer** (`Enter` explores rows with `,`/`.`
+    pagination, `W` quick `WHERE`/JSON filter, `o` column sort, and `Enter`
+    **Row/JSON Inspector**).
     Redis/Valkey show scanned **Keys** with type/TTL/value preview; MongoDB
     shows **Collections** with paginated JSON documents.
-  - `4` **Query / Console**: press `i` or `Enter` to run SQL, Redis/Valkey
+  - **Query / Console**: press `i` or `Enter` to run SQL, Redis/Valkey
     commands, or MongoDB expressions inline (`↑`/`↓` history, `Ctrl+S`/`Ctrl+O`
     saved snippets, `E` quick `EXPLAIN`, SQL syntax highlighting preview, `e`
     export CSV/JSON, `c` copy results).

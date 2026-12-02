@@ -73,17 +73,17 @@ func TestDashboardAdaptiveTabLabels(t *testing.T) {
 	}
 
 	findAndSelect("pg1")
-	if got := strings.Join(m.tabLabels(), "|"); !strings.Contains(got, "[3] Tables|[4] Query") {
+	if got := strings.Join(m.tabLabels(), "|"); !strings.Contains(got, "Tables|Query") {
 		t.Errorf("postgres tabs = %q", got)
 	}
 
 	findAndSelect("rd1")
-	if got := strings.Join(m.tabLabels(), "|"); !strings.Contains(got, "[3] Keys|[4] Console") {
+	if got := strings.Join(m.tabLabels(), "|"); !strings.Contains(got, "Keys|Console") {
 		t.Errorf("redis tabs = %q", got)
 	}
 
 	findAndSelect("mg1")
-	if got := strings.Join(m.tabLabels(), "|"); !strings.Contains(got, "[3] Collections|[4] Query") {
+	if got := strings.Join(m.tabLabels(), "|"); !strings.Contains(got, "Collections|Query") {
 		t.Errorf("mongodb tabs = %q", got)
 	}
 }
@@ -106,15 +106,15 @@ func TestDashboardModelFilterAndTabs(t *testing.T) {
 		t.Fatalf("expected only app_pg, got %+v", m.filtered)
 	}
 
-	// Tab switching (requires right pane focus)
+	// Tab switching (requires right pane focus; digits no longer switch tabs)
 	m.focusPane = 1
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
 	m = next.(dashboardModel)
 	if m.activeTab != 1 {
 		t.Fatalf("expected activeTab=1, got %d", m.activeTab)
 	}
 
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{']'}})
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
 	m = next.(dashboardModel)
 	if m.activeTab != 2 {
 		t.Fatalf("expected activeTab=2, got %d", m.activeTab)
@@ -170,16 +170,91 @@ func TestDashboardGroupCollapseAndPaneFocus(t *testing.T) {
 		t.Fatalf("expected 3 rows after collapse, got %d", len(m.rows))
 	}
 
-	// Switch pane focus right/left with single arrow
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	// Switch pane focus with number keys: 2 = right pane, 1 = sidebar.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
 	m = next.(dashboardModel)
 	if m.focusPane != 1 {
-		t.Fatalf("expected focusPane=1, got %d", m.focusPane)
+		t.Fatalf("expected focusPane=1 after '2', got %d", m.focusPane)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
+	m = next.(dashboardModel)
+	if m.focusPane != 0 {
+		t.Fatalf("expected focusPane=0 after '1', got %d", m.focusPane)
+	}
+	// Regression: plain arrows no longer switch panes — numbers only.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	m = next.(dashboardModel)
+	if m.focusPane != 0 {
+		t.Fatalf("Right arrow must not switch panes, got focusPane=%d", m.focusPane)
 	}
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyLeft})
 	m = next.(dashboardModel)
 	if m.focusPane != 0 {
-		t.Fatalf("expected focusPane=0, got %d", m.focusPane)
+		t.Fatalf("Left arrow must not switch panes, got focusPane=%d", m.focusPane)
+	}
+}
+
+// TestPaneNumbersAndTabAliases pins the number-based pane scheme: '1' = sidebar,
+// '2' = right pane (from either side), tab/shift+tab cycle tabs only in the
+// right pane, and the old ']'/'[' and digit-tab shortcuts are gone.
+func TestPaneNumbersAndTabAliases(t *testing.T) {
+	key := func(m dashboardModel, runes string) dashboardModel {
+		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(runes)})
+		return next.(dashboardModel)
+	}
+
+	m := newDashboardModel()
+	m.busy = ""
+	m.focusPane = 1
+	m.activeTab = 2 // Tables
+
+	// '1' from the right pane lands on the sidebar…
+	m = key(m, "1")
+	if m.focusPane != 0 {
+		t.Fatalf("expected focusPane=0 after '1', got %d", m.focusPane)
+	}
+	// …and '2' from the sidebar returns to the right pane, keeping the tab.
+	m = key(m, "2")
+	if m.focusPane != 1 || m.activeTab != 2 {
+		t.Fatalf("expected focusPane=1 activeTab=2 after '2', got %d/%d", m.focusPane, m.activeTab)
+	}
+
+	// Digits 3/4 no longer switch tabs (tabs are Tab/Shift+Tab only).
+	m = key(m, "3")
+	if m.activeTab != 2 {
+		t.Fatalf("digit '3' must not switch tabs, activeTab=%d", m.activeTab)
+	}
+	// The old ']' and '[' aliases are gone too.
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{']'}})
+	m = next.(dashboardModel)
+	if m.activeTab != 2 {
+		t.Fatalf("']' must not switch tabs, activeTab=%d", m.activeTab)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'['}})
+	m = next.(dashboardModel)
+	if m.activeTab != 2 {
+		t.Fatalf("'[' must not switch tabs, activeTab=%d", m.activeTab)
+	}
+
+	// tab / shift+tab still cycle while the right pane is focused.
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = next.(dashboardModel)
+	if m.activeTab != 3 {
+		t.Fatalf("after Tab activeTab = %d, want 3", m.activeTab)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyShiftTab})
+	m = next.(dashboardModel)
+	if m.activeTab != 2 {
+		t.Fatalf("after Shift+Tab activeTab = %d, want 2", m.activeTab)
+	}
+
+	// Tab does nothing while the sidebar is focused.
+	m.focusPane = 0
+	m.activeTab = 2
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	m = next.(dashboardModel)
+	if m.activeTab != 2 {
+		t.Fatalf("Tab in sidebar must not switch tabs, activeTab=%d", m.activeTab)
 	}
 }
 
@@ -490,20 +565,16 @@ func TestDynamicPaneKeybinds(t *testing.T) {
 	m.applyFilter()
 
 	// Left pane active (focusPane == 0):
-	if !strings.Contains(m.footerHelpText(), "[Sidebar]") {
-		t.Fatalf("expected [Sidebar] footer when focusPane=0, got: %s", m.footerHelpText())
+	if !strings.Contains(m.footerHelpText(), "[1 Sidebar]") {
+		t.Fatalf("expected [1 Sidebar] footer when focusPane=0, got: %s", m.footerHelpText())
 	}
 	if strings.Contains(m.footerHelpText(), "1-4") {
 		t.Fatalf("expected no tab shortcut in [Sidebar] footer, got: %s", m.footerHelpText())
 	}
-	// Right-pane-only keys ('2', 'v', 'f', 'p') must be ignored when focusPane == 0.
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
-	m = next.(dashboardModel)
-	if m.activeTab != 0 {
-		t.Fatalf("expected '2' ignored when focusPane=0, got activeTab=%d", m.activeTab)
-	}
-	m.activeTab = 2
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
+	// Right-pane-only keys ('v', 'f', 'p') must be ignored when focusPane == 0.
+	// ('2' is NOT one of them anymore: it focuses the right pane from anywhere —
+	// asserted further down.)
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
 	m = next.(dashboardModel)
 	if !m.tableViewDiagram {
 		t.Fatalf("expected 'v' ignored when focusPane=0")
@@ -520,22 +591,22 @@ func TestDynamicPaneKeybinds(t *testing.T) {
 		t.Fatalf("expected 'p' ignored when focusPane=0")
 	}
 
-	// Switch to right pane with Right arrow and back with Left arrow:
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	// Switch to right pane with '2' and back with '1':
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
 	m = next.(dashboardModel)
 	if m.focusPane != 1 {
-		t.Fatalf("expected focusPane=1 after Right, got %d", m.focusPane)
+		t.Fatalf("expected focusPane=1 after '2', got %d", m.focusPane)
 	}
-	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyLeft})
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
 	m = next.(dashboardModel)
 	if m.focusPane != 0 {
-		t.Fatalf("expected focusPane=0 after Left, got %d", m.focusPane)
+		t.Fatalf("expected focusPane=0 after '1', got %d", m.focusPane)
 	}
 
 	// Switch to right pane (focusPane == 1):
 	m.focusPane = 1
-	if !strings.Contains(m.footerHelpText(), "[Info]") {
-		t.Fatalf("expected [Info] footer when focusPane=1 & activeTab=0, got: %s", m.footerHelpText())
+	if !strings.Contains(m.footerHelpText(), "[2 Info]") {
+		t.Fatalf("expected [2 Info] footer when focusPane=1 & activeTab=0, got: %s", m.footerHelpText())
 	}
 	// Left-pane-only keys ('d', 'R', 'b', 's', 'n') must be ignored when focusPane == 1.
 	for _, k := range []rune{'d', 'R', 'b', 's', 'n'} {
@@ -554,20 +625,20 @@ func TestDynamicPaneKeybinds(t *testing.T) {
 
 	// Footer updates per tab on right pane.
 	m.activeTab = 1
-	if !strings.Contains(m.footerHelpText(), "[Logs]") {
-		t.Fatalf("expected [Logs] footer, got: %s", m.footerHelpText())
+	if !strings.Contains(m.footerHelpText(), "[2 Logs]") {
+		t.Fatalf("expected [2 Logs] footer, got: %s", m.footerHelpText())
 	}
 	m.activeTab = 2
-	if !strings.Contains(m.footerHelpText(), "[Tables ERD]") {
-		t.Fatalf("expected [Tables ERD] footer, got: %s", m.footerHelpText())
+	if !strings.Contains(m.footerHelpText(), "[2 Tables ERD]") {
+		t.Fatalf("expected [2 Tables ERD] footer, got: %s", m.footerHelpText())
 	}
 	m.selectedTable = "users"
-	if !strings.Contains(m.footerHelpText(), "[Table Detail]") {
-		t.Fatalf("expected [Table Detail] footer, got: %s", m.footerHelpText())
+	if !strings.Contains(m.footerHelpText(), "[2 Table Detail]") {
+		t.Fatalf("expected [2 Table Detail] footer, got: %s", m.footerHelpText())
 	}
 	m.activeTab = 3
-	if !strings.Contains(m.footerHelpText(), "[Query]") {
-		t.Fatalf("expected [Query] footer, got: %s", m.footerHelpText())
+	if !strings.Contains(m.footerHelpText(), "[2 Query]") {
+		t.Fatalf("expected [2 Query] footer, got: %s", m.footerHelpText())
 	}
 }
 

@@ -346,6 +346,24 @@ func orderTablesForERD(tables []string, graph *tableSchemaGraph) []string {
 	return ordered
 }
 
+// erdGridGeometry is the single source of truth for the diagram grid
+// structure: both the layout and cursor navigation must agree on table order
+// and column count, or key-driven selection jumps won't match the drawn grid.
+func erdGridGeometry(tables []string, graph *tableSchemaGraph) (ordered []string, colsPerRow int) {
+	ordered = orderTablesForERD(tables, graph)
+	colsPerRow = 2
+	if len(ordered) >= 7 {
+		colsPerRow = 3
+	}
+	if len(ordered) >= 14 {
+		colsPerRow = 4
+	}
+	if len(ordered) == 1 {
+		colsPerRow = 1
+	}
+	return ordered, colsPerRow
+}
+
 func buildTableOverviewERD(tables []string, graph *tableSchemaGraph, cursor int, focused bool, showFields bool) *erdLayoutResult {
 	return buildTableOverviewERDWithZoom(tables, graph, cursor, focused, showFields, 1)
 }
@@ -360,7 +378,7 @@ func buildTableOverviewERDWithZoom(tables []string, graph *tableSchemaGraph, cur
 		zoom = 2
 	}
 
-	ordered := orderTablesForERD(tables, graph)
+	ordered, colsPerRow := erdGridGeometry(tables, graph)
 	selectedName := ""
 	if cursor >= 0 && cursor < len(tables) {
 		selectedName = tables[cursor]
@@ -370,16 +388,6 @@ func buildTableOverviewERDWithZoom(tables []string, graph *tableSchemaGraph, cur
 	compactW := 26
 	colGap := 12
 	rowGap := 3
-
-	// Grid structure depends only on the table count: zooming must scale the
-	// drawing without reflowing which tables sit next to each other.
-	colsPerRow := 2
-	if len(ordered) >= 7 {
-		colsPerRow = 3
-	}
-	if len(ordered) >= 14 {
-		colsPerRow = 4
-	}
 
 	switch zoom {
 	case 0: // Zoom out (overview minimap): tighter spacing, smaller boxes
@@ -714,6 +722,87 @@ func erdHitTest(layout *erdLayoutResult, cx, cy int) string {
 		}
 	}
 	return ""
+}
+
+// followERDCursor pans the canvas so the selected table's card is in view —
+// centered when it fits, edge-aligned when it doesn't. It is called only from
+// cursor navigation, zoom changes and database switches, never from render:
+// periodic data refreshes must not yank the viewport away from wherever the
+// user panned (erdFollow == false).
+func (m *dashboardModel) followERDCursor() {
+	if m.erdLayout == nil || m.erdLayout.canvas == nil {
+		return
+	}
+	cr := m.erdLayout.cursorRect
+	if cr.w <= 0 || cr.h <= 0 {
+		return
+	}
+	w, h := m.erdViewSize()
+	if cr.w >= w {
+		m.erdXOffset = max(0, cr.x-2)
+	} else {
+		m.erdXOffset = max(0, cr.x+cr.w/2-w/2)
+	}
+	if cr.h >= h {
+		m.erdYOffset = max(0, cr.y-1)
+	} else {
+		m.erdYOffset = max(0, cr.y+cr.h/2-h/2)
+	}
+	m.panERD(0, 0)
+}
+
+// erdMoveCursor moves the diagram selection spatially: dCol steps one grid
+// column, dRow one grid row. The cursor index lives in detailTables order,
+// but the grid is drawn from the ordered layout sequence, so movement resolves
+// names through erdGridGeometry — the exact grid on screen. The last row may
+// be ragged: its column clamps instead of wrapping past the row's end.
+// Returns true when the selection actually moved.
+func (m *dashboardModel) erdMoveCursor(dCol, dRow int) bool {
+	if len(m.detailTables) == 0 {
+		return false
+	}
+	ordered, colsPerRow := erdGridGeometry(m.detailTables, m.tableSchema)
+	n := len(ordered)
+	if n == 0 || colsPerRow <= 0 {
+		return false
+	}
+	sel := ""
+	if m.tableCursor >= 0 && m.tableCursor < len(m.detailTables) {
+		sel = m.detailTables[m.tableCursor]
+	}
+	cur := 0
+	for i, name := range ordered {
+		if name == sel {
+			cur = i
+			break
+		}
+	}
+	numRows := (n + colsPerRow - 1) / colsPerRow
+	rowLen := func(r int) int {
+		if r < numRows-1 {
+			return colsPerRow
+		}
+		return n - (numRows-1)*colsPerRow
+	}
+	row := cur / colsPerRow
+	col := cur % colsPerRow
+	if dRow != 0 {
+		row = max(0, min(numRows-1, row+dRow))
+	}
+	if dCol != 0 || dRow != 0 {
+		col = max(0, min(rowLen(row)-1, col+dCol))
+	}
+	target := ordered[row*colsPerRow+col]
+	if target == sel {
+		return false
+	}
+	for i, t := range m.detailTables {
+		if t == target {
+			m.tableCursor = i
+			return true
+		}
+	}
+	return false
 }
 
 func formatTableRelationsSummary(tableName string, graph *tableSchemaGraph, maxWidth int) string {

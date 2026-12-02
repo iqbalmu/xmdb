@@ -158,7 +158,8 @@ type dashboardModel struct {
 	explorerFilterInput textinput.Model
 	erdXOffset          int
 	erdYOffset          int
-	erdZoom             int // 0=50% (out), 1=100% (normal), 2=150% (in)
+	erdZoom             int  // 0=50% (out), 1=100% (normal), 2=150% (in)
+	erdFollow           bool // view tracks the selected table; manual pan sets it false
 	erdLayout           *erdLayoutResult
 	erdDragging         bool
 	erdDragLastX        int
@@ -270,6 +271,7 @@ func newDashboardModel() dashboardModel {
 		tableViewDiagram:    true,
 		tableShowFields:     true,
 		erdZoom:             1,
+		erdFollow:           true,
 		queryVP:             viewport.New(50, 14),
 		logFollow:           true,
 		spinner:             sp,
@@ -479,6 +481,7 @@ func (m *dashboardModel) resetRightSubstate() {
 	m.explorerFilterInput.SetValue("")
 	m.erdXOffset = 0
 	m.erdYOffset = 0
+	m.erdFollow = true
 	m.erdLayout = nil
 	m.detailErr = nil
 	m.queryResult = nil
