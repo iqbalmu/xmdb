@@ -112,7 +112,7 @@ that directory is on your `PATH`.
 
 ### From source
 
-Requires Go 1.25+:
+Requires Go 1.26+:
 
 ```sh
 git clone https://github.com/iqbalmu/xmdb

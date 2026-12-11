@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # go.mod declares go 1.25.5; also verify against the latest toolchain.
-        go-version: ["1.25.x", "1.27.x"]
+        # go.mod declares go 1.26.0; also verify against the latest toolchain.
+        go-version: ["1.26.x", "1.27.x"]
     steps:
       - uses: actions/checkout@v4
 

@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.2.0] - 2026-12-11
 
 ### Added
 - **Demo seeds for every engine**: new MySQL/MariaDB-compatible shop seed, single-statement ClickHouse seed (loaded through `xmdb exec --sql`, since `--seed` cannot work without a ClickHouse restore command), and real KV/document backup blobs for Redis, Valkey and MongoDB. `examples/seed/README.md` documents each dataset, the exact load command, and the format/caveats: KV seeds are gzipped xmdb dump JSON, MongoDB seeds are gzipped `mongodump` archives (the bundled one carries the database name `xmdb-demo`), and directory seeds remain SQL-only. `make demo` creates all seven demo instances; `make demo-down` removes them.
@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Value hygiene in the grid**: line breaks, tabs and control characters render as visible symbols or escapes (`⏎`, `⇥`, `\x…`), invisible format characters are neutralized, binary values show as `<binary N>`, oversized JSON as a size marker, and empty strings / literal `NULL` text are quoted so they cannot be mistaken for SQL NULL.
 
 ### Fixed
+- **Toolchain docs & CI**: README and the CI/release workflows now use Go 1.26, matching the `go 1.26.0` directive in `go.mod` instead of the stale 1.25 references.
 - **Non-SQL navigation**: Redis/Valkey/MongoDB overviews inherited the SQL diagram flag (on by default), so arrow keys and the mouse wheel were consumed by ERD handling and the list cursor did not move until `v` toggled the flag off. The diagram flag now only drives keyboard and mouse handling on SQL engines; `v`, `f` and the zoom/pan keys are inert elsewhere. Detail panes also keep their scroll position across the periodic refresh instead of jumping back to the top.
 - **Data grid horizontal navigation**: moving the cell cursor left now brings skipped columns back into view. The window-scroll helper only advanced forward, so after scrolling right the selected cell went off-screen as the cursor walked back; `0` also resets the cell cursor instead of only the column window.
 - **ClickHouse**: sorting a table used PostgreSQL identifier quoting for the `ORDER BY` column; table, column and sort quoting now share one `gridDialect` per engine.
