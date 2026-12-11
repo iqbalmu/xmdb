@@ -759,6 +759,7 @@ func (m *dashboardModel) resetGridState() {
 	m.tableDetailView = detailViewData
 	m.gridLayout = gridLayout{}
 	m.cellEdit = cellEditState{}
+	m.tableDetailVP.GotoTop()
 }
 
 // openTable shows tableName in the detail pane and loads its first page.
@@ -946,7 +947,7 @@ func (m dashboardModel) handleExplorerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, b
 		}
 
 	case "f":
-		if onTablesTab {
+		if onTablesTab && m.selectedEngineKind() == providers.EngineSQL {
 			if m.selectedTable != "" {
 				if m.tableDetailView == detailViewData {
 					return m.openColumnPicker()
@@ -963,7 +964,7 @@ func (m dashboardModel) handleExplorerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, b
 		}
 
 	case "v":
-		if onTablesTab {
+		if onTablesTab && m.selectedEngineKind() == providers.EngineSQL {
 			// one table open: Data, Structure, Diagram
 			if d := m.tableDetail; m.selectedTable != "" && d != nil && (d.kind == "" || d.kind == providers.EngineSQL) {
 				m.tableDetailView = (m.tableDetailView + 1) % 3
@@ -1026,8 +1027,16 @@ func (m dashboardModel) handleExplorerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, b
 	return m, nil, false
 }
 
+// erdOverviewActive reports whether the ERD overview is the surface taking
+// input. tableViewDiagram is true by default even for KV/document engines,
+// which have no ERD, so the engine must be checked too.
+func (m dashboardModel) erdOverviewActive() bool {
+	return m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram &&
+		m.selectedEngineKind() == providers.EngineSQL
+}
+
 func (m dashboardModel) handleERDKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
-	inDiagramOverview := m.focusPane == 1 && m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram
+	inDiagramOverview := m.erdOverviewActive() && m.focusPane == 1
 
 	// Spatial cursor movement over the drawn grid: plain arrows walk cards
 	// (up/down rows, left/right columns), Shift+Arrows pan the canvas.

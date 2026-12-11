@@ -1,4 +1,4 @@
-.PHONY: build run install clean test lint docker-build docker-run
+.PHONY: build run install clean test lint docker-build docker-run demo demo-down
 
 # Binary name
 BINARY_NAME=xmdb
@@ -63,6 +63,14 @@ tidy:
 # Download dependencies
 deps:
 	go mod download
+
+# Create one seeded demo database per engine (skip instances that already exist)
+demo:
+	@bash examples/seed/run-all.sh up
+
+# Remove only the demo databases created by `make demo`
+demo-down:
+	@bash examples/seed/run-all.sh down
 
 # Test a release build locally (no upload; requires goreleaser)
 release-snapshot:

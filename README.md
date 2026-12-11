@@ -16,7 +16,9 @@ xmdb remove mydb                       # everything gone, volumes included
 *Direct captures of the terminal UI: connection card with password reveal,
 live ER diagram and table list, inline SQL with results and CSV/JSON export,
 one-keypress clone, and start/stop — running against the bundled seeds in
-[examples/seed](examples/seed).*
+[examples/seed](examples/seed), which now covers PostgreSQL, MySQL/MariaDB,
+ClickHouse, Redis, Valkey and MongoDB. Run `make demo` to create all seven at
+once, `make demo-down` to remove them.*
 
 ## Why
 
@@ -137,9 +139,12 @@ xmdb create
 xmdb create appdb --provider postgres --port 55432 -g work
 xmdb create appdb --provider postgres --seed ./migrations
 
-# Or start from the bundled example data (see examples/seed):
+# Or start from the bundled example data — catalog and caveats in examples/seed/README.md:
 xmdb create shopdb --provider postgres --seed examples/seed/ecommerce
 xmdb create analytics --provider mysql --seed examples/seed/analytics
+xmdb create shop-mysql --provider mysql --seed examples/seed/mysql
+xmdb create cache-redis --provider redis --seed examples/seed/redis/demo.kv.json.gz
+xmdb create xmdb-demo --provider mongodb --seed examples/seed/mongodb/demo.archive.gz
 
 # Clone an existing database (schema + data) into a new instance
 xmdb clone appdb appdb_staging

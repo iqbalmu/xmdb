@@ -41,7 +41,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			wasMoved := m.erdDragMoved
 			m.erdDragging = false
 			m.erdDragMoved = false
-			if !wasMoved && m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
+			if !wasMoved && m.erdOverviewActive() {
 				originX, originY := m.erdCanvasOrigin()
 				cx := msg.X - originX + m.erdXOffset
 				cy := msg.Y - originY + m.erdYOffset
@@ -83,7 +83,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
+		if m.erdOverviewActive() {
 			m.erdFollow = false
 			m.panERD(0, -3)
 			return m, nil
@@ -103,7 +103,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		if m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
+		if m.erdOverviewActive() {
 			m.erdFollow = false
 			m.panERD(0, 3)
 			return m, nil
@@ -174,7 +174,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		if m.gridViewActive() {
 			return m.clickGrid(msg.X, msg.Y, stacked, leftW, leftH, rightWasFocused)
 		}
-		if m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
+		if m.erdOverviewActive() {
 			_, originY := m.erdCanvasOrigin()
 			if msg.Y >= originY {
 				m.erdDragging = true

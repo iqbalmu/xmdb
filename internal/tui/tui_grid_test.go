@@ -1289,3 +1289,107 @@ func TestRowEditorSQLBlock(t *testing.T) {
 		t.Errorf("expected the expanded statement in full, got:\n%s", view)
 	}
 }
+
+// The diagram flag is true by default even for engines without an ERD. Those
+// engines must keep list navigation and must not react to view keys at all.
+func TestNonSQLEnginesKeepListNavigation(t *testing.T) {
+	for _, provider := range []string{"redis", "valkey", "mongodb"} {
+		t.Run(provider, func(t *testing.T) {
+			m := newDashboardModel()
+			m.busy = ""
+			m.entries = []dbEntry{
+				{db: &state.Database{Name: "app", Provider: provider, Port: 6379}, running: true},
+			}
+			m.applyFilter()
+			next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+			m = next.(dashboardModel)
+			m.activeTab, m.focusPane = 2, 1
+			m.detailTables = []string{"first", "second", "third"}
+			m.kvKeys = []providers.KVKeyInfo{{Key: "first"}, {Key: "second"}, {Key: "third"}}
+			m.renderTableOverviewToVP()
+
+			if !m.tableViewDiagram {
+				t.Fatal("the default diagram flag should be set")
+			}
+			if m.erdOverviewActive() {
+				t.Fatal("a non-SQL engine must never treat the diagram flag as active")
+			}
+
+			m = press(m, "down")
+			if m.tableCursor != 1 {
+				t.Errorf("down should move the list cursor, got %d", m.tableCursor)
+			}
+			m = press(m, "up")
+			if m.tableCursor != 0 {
+				t.Errorf("up should move the list cursor back, got %d", m.tableCursor)
+			}
+
+			m = press(m, "v", "f", "+", "-", "0")
+			if !m.tableViewDiagram || m.modal != modalNone || m.erdZoom != 1 {
+				t.Errorf("view keys should be inert, flag=%v modal=%v zoom=%d",
+					m.tableViewDiagram, m.modal, m.erdZoom)
+			}
+			m = press(m, "down")
+			if m.tableCursor != 1 {
+				t.Errorf("list cursor stuck after view keys: %d", m.tableCursor)
+			}
+		})
+	}
+
+	// SQL keeps its view cycle and diagram keys.
+	m := newDashboardModel()
+	m.busy = ""
+	m.entries = []dbEntry{
+		{db: &state.Database{Name: "app", Provider: "postgres", Port: 5432}, running: true},
+	}
+	m.applyFilter()
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m = next.(dashboardModel)
+	m.activeTab, m.focusPane = 2, 1
+	m.detailTables = []string{"a", "b"}
+	m.renderTableOverviewToVP()
+	m = press(m, "v")
+	if m.tableViewDiagram {
+		t.Error("v should turn the SQL diagram flag off from its default")
+	}
+	if m.erdOverviewActive() {
+		t.Error("leaving diagram mode should deactivate ERD keys")
+	}
+	m = press(m, "v")
+	if !m.tableViewDiagram || !m.erdOverviewActive() {
+		t.Error("v should turn the SQL diagram flag and ERD keys back on")
+	}
+}
+
+// A periodic refresh re-renders the open key/collection detail. Scrolling
+// must survive it; only opening another table resets the viewport.
+func TestNonSQLDetailScrollSurvivesRefresh(t *testing.T) {
+	m := newDashboardModel()
+	m.busy = ""
+	m.entries = []dbEntry{
+		{db: &state.Database{Name: "app", Provider: "redis", Port: 6379}, running: true},
+	}
+	m.applyFilter()
+	next, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m = next.(dashboardModel)
+	m.activeTab, m.focusPane = 2, 1
+	m.selectedTable = "user:1"
+	m.tableDetail = &tableDetail{
+		tableName: "user:1",
+		kind:      providers.EngineKV,
+		rawText:   strings.Repeat("a long value line\n", 80),
+		pageSize:  50,
+	}
+	m.renderTableDetailToVP()
+	m.tableDetailVP.SetYOffset(6)
+
+	m.renderTableDetailToVP() // what msgDatabasesLoaded does every tick
+	if got := m.tableDetailVP.YOffset; got != 6 {
+		t.Errorf("refresh should keep the scroll offset, got %d", got)
+	}
+
+	m.resetGridState()
+	if got := m.tableDetailVP.YOffset; got != 0 {
+		t.Errorf("opening another table should reset the scroll, got %d", got)
+	}
+}

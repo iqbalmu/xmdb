@@ -149,7 +149,9 @@ func (m *dashboardModel) renderTableDetailToVP() {
 		}
 		content := styleSectionTitle.Render(title) + "\n\n" + m.tableDetail.rawText
 		m.tableDetailVP.SetContent(content)
-		m.tableDetailVP.GotoTop()
+		// SetContent clamps the offset to the new content. Keep the reader's
+		// place across periodic refreshes and page reloads; GotoTop belongs
+		// to opening a different table (resetGridState).
 		return
 	}
 	if m.tableDetailView == detailViewData {
@@ -166,7 +168,6 @@ func (m *dashboardModel) renderTableDetailToVP() {
 		b.WriteString(formatCompactTable(m.tableDetail.schemaCols, m.tableDetail.schemaRows, w))
 	}
 	m.tableDetailVP.SetContent(b.String())
-	m.tableDetailVP.GotoTop()
 }
 
 func (m *dashboardModel) renderQueryResultToVP() {
