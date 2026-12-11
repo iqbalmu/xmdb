@@ -893,6 +893,14 @@ func (m dashboardModel) footerContextHints() (string, []keyHint) {
 			{key: "?", label: "help"},
 		}
 	case 2:
+		if m.cellEdit.active {
+			return "[2 Cell Edit]", []keyHint{
+				{key: "Enter", label: "save"},
+				{key: "Tab", label: "next cell"},
+				{key: "Ctrl+N", label: "null"},
+				{key: "Esc", label: "cancel"},
+			}
+		}
 		if m.gridViewActive() {
 			return "[2 Table Data]", []keyHint{
 				{key: "↑↓←→", label: "cell"},

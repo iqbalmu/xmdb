@@ -187,8 +187,10 @@ Running `xmdb` without arguments opens the terminal dashboard:
     A cell cursor (`↑↓←→`/`hjkl`) scrolls the window in both directions, with
     `‹N`/`›N` markers for columns off-screen and `f` toggling column visibility.
     `o` sorts the focused column (▲/▼ in the header), `W` filters rows, `,`/`.`
-    paginate, `-`/`+` set the page size. Rows are editable: `Enter`/`e` open the
-    **Row Editor** (`Ctrl+S` saves, `Ctrl+N` toggles NULL), `n`/`p`/`d` insert,
+    paginate, `-`/`+` set the page size. Press `i` to edit the active cell in
+    place (`Enter` saves the row, `Tab` accepts and moves right, `Ctrl+N`
+    toggles NULL, `Esc` cancels); `Enter`/`e` open the full-row editor for
+    multi-field edits and multi-line values. Rows are editable: `n` inserts a
     duplicate and delete rows, `c` copies a cell or row, `g` jumps to a
     referenced table, `E` exports rows to CSV/JSON.
     Redis/Valkey show scanned **Keys** with type/TTL/value preview; MongoDB

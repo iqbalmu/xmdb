@@ -185,6 +185,7 @@ func renderHelpModal(width int) string {
 			title: "Data Grid, Logs & Query",
 			items: [][2]string{
 				{"↑↓←→ / hjkl", "Data grid: move the cell cursor"},
+				{"i", "Edit the active cell inline (Enter save, Tab next, Esc cancel)"},
 				{"Enter / e", "Open row in the Row Editor / edit it"},
 				{"n / p / d", "New row / Duplicate row / Delete row"},
 				{"c / g / E", "Copy cell or row / Open FK table / Export rows"},

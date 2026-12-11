@@ -692,7 +692,36 @@ func (m *dashboardModel) gridRowLine(d *tableDetail, lay gridLayout, i int) stri
 				st = styleGridCellFocusNull
 			}
 		}
-		b.cell(d.cells[i][j], lay.colW[k], st)
+		if m.cellEdit.active && i == m.explorerRowCursor && j == m.explorerColCursor {
+			f := m.cellEdit.st.fields[j]
+			if f.isNull {
+				b.cell("NULL", lay.colW[k], styleGridCellFocusNull)
+			} else {
+				// textinput.View reserves an extra cell for its blinking
+				// cursor, which would cut a value that exactly fits the
+				// column. Draw the visible slice with its caret marked
+				// inside it instead.
+				w := lay.colW[k]
+				value := []rune(f.input.Value())
+				pos := clampInt(f.input.Position(), 0, len(value))
+				start := 0
+				if len(value) > w {
+					start = clampInt(pos, 0, len(value)-w)
+				}
+				visible := value[start:min(len(value), start+w)]
+				var text strings.Builder
+				for i, r := range visible {
+					if start+i == pos {
+						text.WriteString(lipgloss.NewStyle().Reverse(true).Render(string(r)))
+					} else {
+						text.WriteRune(r)
+					}
+				}
+				b.cell(text.String(), w, styleGridCellFocus)
+			}
+		} else {
+			b.cell(d.cells[i][j], lay.colW[k], st)
+		}
 		if k < len(lay.colIdx)-1 {
 			b.sep(border)
 		}
@@ -706,6 +735,16 @@ func (m *dashboardModel) gridRowLine(d *tableDetail, lay gridLayout, i int) stri
 func (m dashboardModel) gridStatusLine() string {
 	d := m.tableDetail
 	parts := make([]string, 0, 8)
+	if m.cellEdit.active {
+		name := ""
+		if col := m.explorerColCursor; col >= 0 && col < len(m.tableDetail.cols) {
+			name = m.tableDetail.cols[col].name
+		}
+		parts = append(parts, fmt.Sprintf("EDIT %s (Enter save • Tab next • Esc cancel)", name))
+		if errMsg := m.cellEdit.st.errMsg; errMsg != "" {
+			parts = append(parts, errMsg)
+		}
+	}
 	if len(d.rows) > 0 {
 		first := d.page*max(1, d.pageSize) + 1
 		parts = append(parts, fmt.Sprintf("rows %d-%d of %d", first, first+len(d.rows)-1, d.totalRows))

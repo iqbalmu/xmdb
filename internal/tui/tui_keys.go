@@ -48,6 +48,11 @@ func (m dashboardModel) handleKeyMsg(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleQueryInputKey(msg)
 	}
 
+	// Inline cell editor owns every key until it is committed or cancelled.
+	if m.cellEdit.active {
+		return m.handleCellEditKey(msg)
+	}
+
 	return m.handleNormalKey(msg)
 }
 
@@ -753,6 +758,7 @@ func (m *dashboardModel) resetGridState() {
 	m.gridVOffset = 0
 	m.tableDetailView = detailViewData
 	m.gridLayout = gridLayout{}
+	m.cellEdit = cellEditState{}
 }
 
 // openTable shows tableName in the detail pane and loads its first page.
@@ -980,6 +986,11 @@ func (m dashboardModel) handleExplorerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, b
 	case "e":
 		if inGrid {
 			return m.openRowEditor(rowEdit, false)
+		}
+
+	case "i":
+		if inGrid {
+			return m.startCellEdit()
 		}
 
 	case "n":

@@ -92,6 +92,142 @@ func plain(s string) string {
 // MySQL/MariaDB and ClickHouse, double quotes for PostgreSQL.
 // The column window follows the cell cursor in both directions: scrolling
 // right moves the window forward, scrolling left brings columns back.
+// pressKey is press with the returned command, needed to assert a write was
+// scheduled.
+func pressKey(m dashboardModel, key string) (dashboardModel, tea.Cmd) {
+	msg := tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)}
+	if typ, ok := testKeys[key]; ok {
+		msg = tea.KeyMsg{Type: typ}
+	}
+	next, cmd := m.Update(msg)
+	return next.(dashboardModel), cmd
+}
+
+func typeInto(m dashboardModel, text string) dashboardModel {
+	for _, r := range text {
+		m, _ = pressKey(m, string(r))
+	}
+	return m
+}
+
+// Inline editing starts with i on the active cell, keeps grid commands inert
+// while typing, and commits every touched cell with a single write.
+func TestInlineCellEditLifecycle(t *testing.T) {
+	cols := []gridColumn{
+		{name: "id", dataType: "integer", key: "PK", number: numberInt},
+		{name: "name", dataType: "text"},
+		{name: "qty", dataType: "integer", number: numberInt},
+	}
+	d := gridDetail("items", cols, [][]any{{int64(1), "old", int64(2)}})
+	m := gridModel(t, d)
+	m = press(m, "right")
+
+	m, cmd := pressKey(m, "i")
+	if !m.cellEdit.active || cmd == nil {
+		t.Fatalf("i should open the inline editor, active=%v", m.cellEdit.active)
+	}
+	if m.cellEdit.st.focus != 1 {
+		t.Fatalf("focus should be the active column, got %d", m.cellEdit.st.focus)
+	}
+
+	// the grid's one-letter commands are typed, not dispatched
+	m = typeInto(m, "dnew")
+	if m.confirmMode != "" || m.explorerColCursor != 1 {
+		t.Errorf("grid commands should be inert while typing, confirm=%q col=%d", m.confirmMode, m.explorerColCursor)
+	}
+	if got := m.cellEdit.st.fields[1].raw; got != "dnew" {
+		t.Errorf("typed text lost: %q", got)
+	}
+	if !strings.Contains(plain(m.tableDetailVP.View()), "dnew") {
+		t.Errorf("typed text not drawn in the active cell: %q", plain(m.tableDetailVP.View()))
+	}
+
+	// Tab accepts the field and moves to the next editable column
+	m, _ = pressKey(m, "tab")
+	if !m.cellEdit.active || m.explorerColCursor != 2 || m.cellEdit.st.focus != 2 {
+		t.Fatalf("tab should move to the next cell, active=%v col=%d focus=%d",
+			m.cellEdit.active, m.explorerColCursor, m.cellEdit.st.focus)
+	}
+	m = typeInto(m, "42")
+	m, cmd = pressKey(m, "enter")
+	if m.cellEdit.active || cmd == nil {
+		t.Fatalf("enter should commit and exit, active=%v", m.cellEdit.active)
+	}
+	st := m.rowEditorState
+	if st.fields[1].raw != "dnew" || !st.fields[1].touched || st.fields[2].raw != "42" {
+		t.Errorf("both cells should be in one statement: %+v", st.fields)
+	}
+	if stmt, err := st.statement(); err != nil || !strings.Contains(stmt.display, "UPDATE") ||
+		!strings.Contains(stmt.display, "dnew") || !strings.Contains(stmt.display, "42") {
+		t.Errorf("statement should carry both cells: %q err=%v", stmt.display, err)
+	}
+}
+
+func TestInlineCellEditCancelNullAndInvalid(t *testing.T) {
+	cols := []gridColumn{
+		{name: "id", dataType: "integer", key: "PK", number: numberInt},
+		{name: "qty", dataType: "integer", number: numberInt},
+		{name: "note", dataType: "text", nullable: true},
+	}
+	d := gridDetail("items", cols, [][]any{{int64(1), int64(2), nil}})
+	m := gridModel(t, d)
+
+	// Esc leaves the loaded row untouched
+	m, _ = pressKey(m, "i")
+	m = typeInto(m, "99")
+	m, _ = pressKey(m, "esc")
+	if m.cellEdit.active || d.cells[0][0] != "1" {
+		t.Errorf("cancel should leave the row alone, active=%v cell=%q", m.cellEdit.active, d.cells[0][0])
+	}
+
+	// Ctrl+N turns a NULL into an editable empty field
+	m = press(m, "right", "right")
+	m, _ = pressKey(m, "i")
+	if !m.cellEdit.st.fields[2].isNull {
+		t.Fatal("the note column should start NULL")
+	}
+	m, _ = pressKey(m, "ctrl+n")
+	if m.cellEdit.st.fields[2].isNull {
+		t.Error("ctrl+n should clear NULL")
+	}
+	m = typeInto(m, "hello")
+	if got := m.cellEdit.st.fields[2].raw; got != "hello" {
+		t.Errorf("typing after NULL toggle lost: %q", got)
+	}
+
+	// an invalid number keeps the editor open with its message
+	m, _ = pressKey(m, "esc")
+	m = press(m, "left")
+	m, _ = pressKey(m, "i")
+	m = typeInto(m, "abc")
+	m, _ = pressKey(m, "enter")
+	if !m.cellEdit.active || m.cellEdit.st.errMsg == "" || m.cellEdit.st.saving {
+		t.Errorf("invalid value should stay open with an error: active=%v saved=%v msg=%q",
+			m.cellEdit.active, m.cellEdit.st.saving, m.cellEdit.st.errMsg)
+	}
+}
+
+func TestInlineCellEditRejectsUnwritableColumns(t *testing.T) {
+	cols := []gridColumn{
+		{name: "id", dataType: "integer", key: "PK", generated: true},
+		{name: "name", dataType: "text"},
+	}
+	d := gridDetail("items", cols, [][]any{{int64(1), "x"}})
+	m := gridModel(t, d)
+
+	m, _ = pressKey(m, "i")
+	if m.cellEdit.active || m.toast == "" {
+		t.Errorf("generated column should refuse inline edit, active=%v toast=%q", m.cellEdit.active, m.toast)
+	}
+
+	d.readonly = "view: read-only"
+	m = press(m, "right")
+	m, _ = pressKey(m, "i")
+	if m.cellEdit.active || m.toast == "" {
+		t.Errorf("read-only table should refuse inline edit, active=%v toast=%q", m.cellEdit.active, m.toast)
+	}
+}
+
 func TestGridColumnWindowFollowsCursorBothWays(t *testing.T) {
 	cols := make([]gridColumn, 8)
 	for j := range cols {

@@ -202,6 +202,7 @@ type dashboardModel struct {
 	doctorState      doctorModalState
 	editDBState      editDBModalState
 	rowEditorState   rowEditorState
+	cellEdit         cellEditState // inline edit of the active grid cell
 	fieldEditorState fieldEditorState
 	copyMenuState    copyMenuState
 	colPickerState   colPickerState
