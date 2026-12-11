@@ -182,9 +182,15 @@ Running `xmdb` without arguments opens the terminal dashboard:
   - **Tables / Keys / Collections**: SQL engines show an interactive 2D ERD
     diagram or list view (`v` toggles diagram/list, `f` toggles fields, arrows
     move between cards, `/` filters, `+`/`-`/`0` zooms, `Shift+arrows` pans)
-    plus a **Read-First Data Explorer** (`Enter` explores rows with `,`/`.`
-    pagination, `W` quick `WHERE`/JSON filter, `o` column sort, and `Enter`
-    **Row/JSON Inspector**).
+    plus an **interactive Data Grid**: `Enter` opens a table with a sticky
+    header, a frozen row-number column, and columns sized to their content.
+    A cell cursor (`↑↓←→`/`hjkl`) scrolls the window in both directions, with
+    `‹N`/`›N` markers for columns off-screen and `f` toggling column visibility.
+    `o` sorts the focused column (▲/▼ in the header), `W` filters rows, `,`/`.`
+    paginate, `-`/`+` set the page size. Rows are editable: `Enter`/`e` open the
+    **Row Editor** (`Ctrl+S` saves, `Ctrl+N` toggles NULL), `n`/`p`/`d` insert,
+    duplicate and delete rows, `c` copies a cell or row, `g` jumps to a
+    referenced table, `E` exports rows to CSV/JSON.
     Redis/Valkey show scanned **Keys** with type/TTL/value preview; MongoDB
     shows **Collections** with paginated JSON documents.
   - **Query / Console**: press `i` or `Enter` to run SQL, Redis/Valkey

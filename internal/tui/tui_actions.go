@@ -122,13 +122,9 @@ func loadDetailCmd(runtimeMode string, entry *dbEntry, tab int) tea.Cmd {
 	}
 }
 
-func loadTableDetailCmd(runtimeMode string, db *state.Database, tableName string) tea.Cmd {
-	return loadTableDetailWithOptsCmd(runtimeMode, db, tableName, tableExplorerOpts{PageSize: defaultExplorerPageSize})
-}
-
-func loadTableDetailWithOptsCmd(runtimeMode string, db *state.Database, tableName string, opts tableExplorerOpts) tea.Cmd {
+func loadTableDetailWithOptsCmd(db *state.Database, tableName string, opts tableExplorerOpts, graph *tableSchemaGraph) tea.Cmd {
 	return func() tea.Msg {
-		detail, err := fetchTableDetailWithOpts(context.Background(), runtimeMode, db, tableName, opts)
+		detail, err := fetchTableDetailWithOpts(context.Background(), db, tableName, opts, graph)
 		return msgTableDetailLoaded{dbName: db.Name, detail: detail, err: err}
 	}
 }

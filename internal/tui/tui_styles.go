@@ -170,6 +170,30 @@ var (
 	styleLogWarn  = lipgloss.NewStyle().Foreground(colorWarning)
 )
 
+// Data grid styles. colorSecondary is a grey that keeps 4.5:1 on dark
+// terminal backgrounds, where the muted 241 used for hints drops to 3.5:1.
+var (
+	colorSecondary = lipgloss.Color("248")
+	colorOnPrimary = lipgloss.Color("0")
+
+	styleGridSecondary  = lipgloss.NewStyle().Foreground(colorSecondary)
+	styleGridNull       = lipgloss.NewStyle().Italic(true).Foreground(colorSecondary)
+	styleGridRowNum     = lipgloss.NewStyle().Foreground(colorSecondary)
+	styleGridBorder     = lipgloss.NewStyle().Foreground(colorSecondary)
+	styleGridHeaderName = lipgloss.NewStyle().Bold(true).Foreground(colorPrimary)
+	styleGridHeaderType = lipgloss.NewStyle().Foreground(colorSecondary)
+	styleGridCell       = lipgloss.NewStyle()
+
+	styleGridRowText       = lipgloss.NewStyle().Bold(true).Foreground(colorBright).Background(colorHighlight)
+	styleGridRowNull       = lipgloss.NewStyle().Italic(true).Foreground(colorBright).Background(colorHighlight)
+	styleGridRowNumSel     = styleGridRowText
+	styleGridRowBorder     = lipgloss.NewStyle().Foreground(colorSecondary).Background(colorHighlight)
+	styleGridCellFocus     = lipgloss.NewStyle().Bold(true).Foreground(colorOnPrimary).Background(colorPrimary)
+	styleGridCellFocusNull = styleGridCellFocus.Italic(true)
+
+	styleGridError = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("203"))
+)
+
 // providerBadge returns a compact styled provider tag (e.g. PG, MY, RD, MG).
 func providerBadge(provider string) string {
 	switch strings.ToLower(provider) {

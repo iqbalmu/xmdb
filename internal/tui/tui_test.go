@@ -458,21 +458,17 @@ func TestTablesViewAndFieldsToggles(t *testing.T) {
 		t.Fatalf("expected field count and ERD connector when fields=off, got:\n%s", diagNoFields)
 	}
 
-	// Detail diagram with fields ON vs OFF
+	// The detail diagram of one open table always lists the fields and FKs
 	detail := &tableDetail{
-		tableName:   "orders",
-		schemaCols:  []string{"Field", "Type", "Null"},
-		schemaRows:  [][]string{{"id", "bigint", "NO"}, {"user_id", "bigint", "NO"}},
-		previewCols: []string{"id", "user_id"},
-		previewRows: [][]string{{"1", "42"}},
+		tableName:  "orders",
+		schemaCols: []string{"Field", "Type", "Null"},
+		schemaRows: [][]string{{"id", "bigint", "NO"}, {"user_id", "bigint", "NO"}},
+		cols:       []gridColumn{{name: "id", dataType: "bigint", key: "PK"}, {name: "user_id", dataType: "bigint", key: "FK"}},
 	}
-	detDiagOn := formatTableDetailDiagram(detail, graph, true, 80)
-	if !strings.Contains(detDiagOn, "user_id") || !strings.Contains(detDiagOn, "orders.user_id ──▶ users.id") {
-		t.Fatalf("expected fields & FK in detail diagram, got:\n%s", detDiagOn)
-	}
-	detDiagOff := formatTableDetailDiagram(detail, graph, false, 80)
-	if strings.Contains(detDiagOff, "user_id") || !strings.Contains(detDiagOff, "fields hidden") {
-		t.Fatalf("expected fields hidden in detail diagram, got:\n%s", detDiagOff)
+	detail.cells, detail.colWidths = buildGridCells(detail.cols, nil)
+	detDiag := formatTableDetailDiagram(detail, graph, 80)
+	if !strings.Contains(detDiag, "user_id") || !strings.Contains(detDiag, "orders.user_id ──▶ users.id") {
+		t.Fatalf("expected fields & FK in detail diagram, got:\n%s", detDiag)
 	}
 
 	// Keybinding toggles in dashboardModel on Tables tab
@@ -540,19 +536,31 @@ func TestTablesViewAndFieldsToggles(t *testing.T) {
 		t.Fatalf("expected tableShowFields=false after 'f'")
 	}
 
-	// Also works when inspecting a single table
+	// With one table open, 'f' no longer toggles fields: the data view takes it
+	// for the column picker, and 'v' cycles Data, Structure and Diagram.
 	m.selectedTable = "orders"
 	m.renderTableDetailToVP()
-	if !strings.Contains(m.tableDetailVP.View(), "fields hidden") {
-		t.Fatalf("expected detail diagram to hide fields when tableShowFields=false")
-	}
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
 	m = next.(dashboardModel)
-	if !m.tableShowFields {
-		t.Fatalf("expected tableShowFields=true after second 'f'")
+	if m.tableShowFields || m.modal != modalColPicker {
+		t.Fatalf("expected the column picker from 'f' on an open table, got modal=%d fields=%v", m.modal, m.tableShowFields)
 	}
-	if !strings.Contains(m.tableDetailVP.View(), "user_id") {
-		t.Fatalf("expected detail diagram to show fields after toggling 'f' back on")
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = next.(dashboardModel)
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
+	m = next.(dashboardModel)
+	if m.tableDetailView != detailViewStructure || !strings.Contains(m.tableDetailVP.View(), "Structure: orders") {
+		t.Fatalf("expected the Structure view after 'v', got view=%d:\n%s", m.tableDetailView, m.tableDetailVP.View())
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
+	m = next.(dashboardModel)
+	if m.tableDetailView != detailViewDiagram || !strings.Contains(m.tableDetailVP.View(), "user_id") {
+		t.Fatalf("expected the Diagram view with fields after a second 'v', got view=%d", m.tableDetailView)
+	}
+	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'v'}})
+	m = next.(dashboardModel)
+	if m.tableDetailView != detailViewData {
+		t.Fatalf("expected 'v' to cycle back to the data view, got %d", m.tableDetailView)
 	}
 }
 

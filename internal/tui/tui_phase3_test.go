@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -8,7 +9,6 @@ import (
 
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
 )
 
@@ -64,18 +64,28 @@ func TestBuildExplainQueryAndSQLHighlight(t *testing.T) {
 	}
 }
 
-func TestRowInspectorFormattingAndPrettyJSON(t *testing.T) {
-	cols := []string{"id", "meta", "deleted_at"}
-	row := []string{"42", `{"role":"admin","tags":["a","b"]}`, "NULL"}
+func TestRowJSONAndViewText(t *testing.T) {
+	cols := []gridColumn{
+		{name: "id", dataType: "bigint", number: numberInt},
+		{name: "meta", dataType: "jsonb", json: true},
+		{name: "deleted_at", dataType: "timestamptz"},
+	}
+	row := []any{int64(42), []byte(`{"role":"admin","tags":["a","b"]}`), nil}
 
-	js := formatRowAsJSON(cols, row)
-	if !strings.Contains(js, `"role": "admin"`) || !strings.Contains(js, `"deleted_at": null`) {
-		t.Errorf("formatRowAsJSON unexpected:\n%s", js)
+	js := rowToJSON(cols, row)
+	if !strings.Contains(js, `"id": 42`) || !strings.Contains(js, `"role": "admin"`) || !strings.Contains(js, `"deleted_at": null`) {
+		t.Errorf("rowToJSON unexpected:\n%s", js)
 	}
 
-	txt := formatRowInspectorText(cols, row)
-	if !strings.Contains(txt, "id:") || !strings.Contains(txt, `"role": "admin"`) {
-		t.Errorf("formatRowInspectorText unexpected:\n%s", txt)
+	// a text column that merely looks like JSON stays a string
+	asText := rowToJSON([]gridColumn{{name: "meta", dataType: "text"}}, []any{`{"a":1}`})
+	if !strings.Contains(asText, `"meta": "{`) {
+		t.Errorf("expected JSON-looking text to stay a string, got:\n%s", asText)
+	}
+
+	view := rowViewText(cols, row)
+	if !strings.Contains(view, "id") || !strings.Contains(view, "role") || !strings.Contains(view, "NULL") {
+		t.Errorf("rowViewText unexpected:\n%s", view)
 	}
 }
 
@@ -121,19 +131,15 @@ func TestLiveMetricsCardAndCommandPalette(t *testing.T) {
 		t.Fatalf("expected modalDoctor after selecting doctor in palette, got %d", m.modal)
 	}
 
-	// Open Row Inspector Modal when Enter is pressed on a table detail row
+	// Enter on a data row opens the Row Editor in view mode, on that row
 	m.modal = modalNone
 	m.focusPane = 1
 	m.activeTab = 2
 	m.selectedTable = "users"
-	m.tableDetail = &tableDetail{
-		tableName:   "users",
-		kind:        providers.EngineSQL,
-		previewCols: []string{"id", "name"},
-		previewRows: [][]string{{"1", "Alice"}, {"2", "Bob"}},
-		totalRows:   2,
-		pageSize:    50,
-	}
+	m.tableDetail = gridDetail("users",
+		[]gridColumn{{name: "id", dataType: "integer", key: "PK"}, {name: "name", dataType: "text"}},
+		[][]any{{int64(1), "Alice"}, {int64(2), "Bob"}})
+	m.renderTableDetailToVP()
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
 	m = next.(dashboardModel)
 	if m.explorerRowCursor != 1 {
@@ -141,61 +147,37 @@ func TestLiveMetricsCardAndCommandPalette(t *testing.T) {
 	}
 	next, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	m = next.(dashboardModel)
-	if m.modal != modalRowInspect || !strings.Contains(m.rowInspectState.jsonStr, "Bob") {
-		t.Fatalf("expected Row Inspector modal for Bob, got modal=%d json=%q", m.modal, m.rowInspectState.jsonStr)
+	if m.modal != modalRowEditor || m.rowEditorState.mode != rowView || !strings.Contains(m.rowEditorState.jsonStr, "Bob") {
+		t.Fatalf("expected the Row Editor to show Bob, got modal=%d mode=%d json=%q",
+			m.modal, m.rowEditorState.mode, m.rowEditorState.jsonStr)
 	}
 }
 
 func TestExplorerRowCursorScrollsIntoView(t *testing.T) {
-	m := newDashboardModel()
-	m.tableDetailVP = viewport.New(40, 5) // 5 visible lines, 12 rows
-	rows := make([][]string, 12)
+	rows := make([][]any, 12)
 	for i := range rows {
-		rows[i] = []string{"v"}
+		rows[i] = []any{fmt.Sprintf("v%d", i)}
 	}
-	m.tableDetail = &tableDetail{
-		tableName:   "t",
-		kind:        providers.EngineSQL,
-		previewCols: []string{"a"},
-		previewRows: rows,
-		totalRows:   int64(len(rows)),
-		pageSize:    defaultExplorerPageSize,
-	}
-	m.focusPane = 1
-	m.activeTab = 2
-	m.selectedTable = "t"
-	m.tableViewDiagram = false
-	m.tableShowFields = false
+	m := gridModel(t, gridDetail("t", []gridColumn{{name: "a", dataType: "text"}}, rows))
+	m.tableDetailVP = viewport.New(40, 5) // header, separator, then 3 visible rows
 	m.renderTableDetailToVP()
 
-	// Walk to the last row; viewport must scroll so the selected row stays visible.
+	// Walk to the last row; the window must scroll so it stays visible.
 	for range 11 {
-		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
-		m = next.(dashboardModel)
+		m = press(m, "down")
 	}
 	if m.explorerRowCursor != 11 {
 		t.Fatalf("expected cursor at last row, got %d", m.explorerRowCursor)
 	}
-	if m.tableDetailVP.YOffset+m.tableDetailVP.Height <= m.explorerCursorLine {
-		t.Fatalf("selected row %d below viewport: YOffset=%d height=%d",
-			m.explorerCursorLine, m.tableDetailVP.YOffset, m.tableDetailVP.Height)
+	if m.gridVOffset > 11 || 11 >= m.gridVOffset+3 {
+		t.Fatalf("row 11 is outside the window: offset=%d", m.gridVOffset)
 	}
 
-	// Walk back to the first row; it must be visible again.
+	// Walk back to the first row; the window returns to the top.
 	for range 11 {
-		next, _ := m.Update(tea.KeyMsg{Type: tea.KeyUp})
-		m = next.(dashboardModel)
+		m = press(m, "up")
 	}
-	if m.tableDetailVP.YOffset > m.explorerCursorLine || m.explorerCursorLine >= m.tableDetailVP.YOffset+m.tableDetailVP.Height {
-		t.Fatalf("row 0 (line %d) not visible: YOffset=%d height=%d",
-			m.explorerCursorLine, m.tableDetailVP.YOffset, m.tableDetailVP.Height)
-	}
-
-	// Fresh detail load resets the view to the top (schema visible).
-	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
-	m = next.(dashboardModel)
-	m.renderTableDetailToVP()
-	if m.tableDetailVP.YOffset != 0 {
-		t.Fatalf("expected fresh render at top, got YOffset=%d", m.tableDetailVP.YOffset)
+	if m.explorerRowCursor != 0 || m.gridVOffset != 0 {
+		t.Fatalf("expected cursor 0 at offset 0, got cursor=%d offset=%d", m.explorerRowCursor, m.gridVOffset)
 	}
 }

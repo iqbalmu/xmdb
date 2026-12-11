@@ -137,6 +137,7 @@ func (m *dashboardModel) renderTableDetailToVP() {
 		return
 	}
 	if m.tableDetail.kind != "" && m.tableDetail.kind != providers.EngineSQL {
+		// keys and collections show the text the provider built
 		title := "Key: " + m.tableDetail.tableName
 		if m.tableDetail.kind == providers.EngineDocument {
 			pageSize := max(1, m.tableDetail.pageSize)
@@ -151,78 +152,21 @@ func (m *dashboardModel) renderTableDetailToVP() {
 		m.tableDetailVP.GotoTop()
 		return
 	}
+	if m.tableDetailView == detailViewData {
+		m.renderGridToVP()
+		return
+	}
+
 	w := max(24, m.tableDetailVP.Width)
 	var b strings.Builder
-
-	if m.tableViewDiagram {
-		b.WriteString(formatTableDetailDiagram(m.tableDetail, m.tableSchema, m.tableShowFields, w))
+	if m.tableDetailView == detailViewDiagram {
+		b.WriteString(formatTableDetailDiagram(m.tableDetail, m.tableSchema, w))
 	} else {
-		b.WriteString(styleSectionTitle.Render("Schema: "+m.tableDetail.tableName) + "\n")
-		if m.tableShowFields {
-			b.WriteString(formatCompactTable(m.tableDetail.schemaCols, m.tableDetail.schemaRows, w))
-		} else {
-			b.WriteString(styleMutedText.Render(fmt.Sprintf("(%d fields hidden — press 'f' to show)", len(m.tableDetail.schemaRows))) + "\n")
-		}
-	}
-
-	pageSize := max(1, m.tableDetail.pageSize)
-	totalPages := max(1, int((m.tableDetail.totalRows+int64(pageSize)-1)/int64(pageSize)))
-	previewTitle := fmt.Sprintf("Rows — Page %d/%d (%d total)", m.tableDetail.page+1, totalPages, m.tableDetail.totalRows)
-	if m.tableDetail.sortCol != "" {
-		dir := "ASC"
-		if m.tableDetail.sortDesc {
-			dir = "DESC"
-		}
-		previewTitle += fmt.Sprintf("  •  ORDER BY %s %s", m.tableDetail.sortCol, dir)
-	}
-	if m.tableDetail.filter != "" {
-		previewTitle += fmt.Sprintf("  •  WHERE %s", m.tableDetail.filter)
-	}
-	b.WriteString("\n" + styleSectionTitle.Render(previewTitle) + "\n")
-	if len(m.tableDetail.previewCols) == 0 || len(m.tableDetail.previewRows) == 0 {
-		b.WriteString(styleMutedText.Render("(no matching rows)") + "\n")
-	} else {
-		dispCols := append([]string{"#"}, m.tableDetail.previewCols...)
-		dispRows := make([][]string, len(m.tableDetail.previewRows))
-		startRow := m.tableDetail.page*pageSize + 1
-		for i, r := range m.tableDetail.previewRows {
-			marker := fmt.Sprintf("%d", startRow+i)
-			if i == m.explorerRowCursor {
-				marker = "▸" + marker
-			}
-			rowCopy := make([]string, 0, len(r)+1)
-			rowCopy = append(rowCopy, marker)
-			rowCopy = append(rowCopy, r...)
-			dispRows[i] = rowCopy
-		}
-		tableStr := formatCompactTable(dispCols, dispRows, w)
-		// Highlight the currently selected data row across the full width.
-		tLines := strings.Split(strings.TrimRight(tableStr, "\n"), "\n")
-		selectedIdx := 2 + m.explorerRowCursor // header + separator + row
-		if selectedIdx >= 2 && selectedIdx < len(tLines) {
-			plain := ansi.Strip(tLines[selectedIdx])
-			tLines[selectedIdx] = styleSelectedRow.Width(w).Render(plain)
-		}
-		b.WriteString(strings.Join(tLines, "\n") + "\n")
+		b.WriteString(styleSectionTitle.Render("Structure: "+m.tableDetail.tableName) + "\n")
+		b.WriteString(formatCompactTable(m.tableDetail.schemaCols, m.tableDetail.schemaRows, w))
 	}
 	m.tableDetailVP.SetContent(b.String())
 	m.tableDetailVP.GotoTop()
-	m.explorerCursorLine = -1
-	if n := len(m.tableDetail.previewRows); n > 0 {
-		m.explorerCursorLine = strings.Count(b.String(), "\n") - n + m.explorerRowCursor
-	}
-}
-
-// followExplorerCursor scrolls the detail viewport so the selected preview row stays visible.
-func (m *dashboardModel) followExplorerCursor() {
-	if m.explorerCursorLine < 0 || m.tableDetailVP.Height <= 0 {
-		return
-	}
-	if m.explorerCursorLine < m.tableDetailVP.YOffset {
-		m.tableDetailVP.SetYOffset(m.explorerCursorLine)
-	} else if m.explorerCursorLine >= m.tableDetailVP.YOffset+m.tableDetailVP.Height {
-		m.tableDetailVP.SetYOffset(max(0, m.explorerCursorLine-m.tableDetailVP.Height+1))
-	}
 }
 
 func (m *dashboardModel) renderQueryResultToVP() {
@@ -306,6 +250,9 @@ func (m dashboardModel) View() string {
 	footer := m.renderFooter()
 	base := lipgloss.JoinVertical(lipgloss.Left, header, body, footer)
 
+	if m.confirmMode == "deleteRow" {
+		return renderOverlay(base, renderDeleteRowModal(m.rowDeleteState, m.width), m.width, m.height)
+	}
 	if m.confirmMode != "" {
 		if sel := m.selected(); sel != nil {
 			return renderOverlay(base, renderConfirmModal(m.confirmMode, sel.db, sel.running, m.width), m.width, m.height)
@@ -351,8 +298,14 @@ func (m dashboardModel) View() string {
 		return renderOverlay(base, renderDoctorModal(m.doctorState, m.width), m.width, m.height)
 	case modalEditDB:
 		return renderOverlay(base, renderEditDBModal(m.editDBState, m.width), m.width, m.height)
-	case modalRowInspect:
-		return renderOverlay(base, renderRowInspectModal(m.rowInspectState, m.width), m.width, m.height)
+	case modalRowEditor:
+		return renderOverlay(base, renderRowEditor(&m.rowEditorState, m.width, m.height), m.width, m.height)
+	case modalFieldEditor:
+		return renderOverlay(base, renderFieldEditorModal(m.fieldEditorState, m.width), m.width, m.height)
+	case modalCopyMenu:
+		return renderOverlay(base, renderCopyMenuModal(m.copyMenuState, m.width), m.width, m.height)
+	case modalColPicker:
+		return renderOverlay(base, renderColPickerModal(m.colPickerState, m.width, m.height), m.width, m.height)
 	case modalSaveQuery:
 		return renderOverlay(base, renderSaveQueryModal(m.saveQueryState, m.width), m.width, m.height)
 	case modalSnippets:
@@ -721,8 +674,16 @@ func (m dashboardModel) renderTablesTab() string {
 
 	if m.selectedTable != "" {
 		var b strings.Builder
-		status := fmt.Sprintf("%s %s  •  Enter: inspect row  •  ,/.: page  •  W: filter  •  o: sort  •  Esc: back", viewBadge, fieldsBadge)
-		b.WriteString(styleMutedText.Render(status) + "\n")
+		if m.gridViewActive() {
+			b.WriteString(m.gridStatusLine() + "\n")
+		} else {
+			viewName := "Structure"
+			if m.tableDetailView == detailViewDiagram {
+				viewName = "Diagram"
+			}
+			status := viewName + "  •  ,/.: page  •  W: filter  •  v: next view  •  Esc: back"
+			b.WriteString(styleGridHeaderName.Render(m.selectedTable) + "  " + styleGridSecondary.Render(status) + "\n")
+		}
 		if m.explorerFiltering {
 			b.WriteString("WHERE: " + m.explorerFilterInput.View() + "\n")
 		}
@@ -932,13 +893,33 @@ func (m dashboardModel) footerContextHints() (string, []keyHint) {
 			{key: "?", label: "help"},
 		}
 	case 2:
+		if m.gridViewActive() {
+			return "[2 Table Data]", []keyHint{
+				{key: "↑↓←→", label: "cell"},
+				{key: "Enter", label: "open"},
+				{key: "e", label: "edit"},
+				{key: "n", label: "new"},
+				{key: "d", label: "delete"},
+				{key: "c", label: "copy"},
+				{key: "o", label: "sort"},
+				{key: "W", label: "filter"},
+				{key: ",/.", label: "page"},
+				{key: "v", label: "view"},
+				{key: "Esc", label: "back"},
+				{key: "?", label: "help"},
+				{key: "p", label: "duplicate"},
+				{key: "-/+", label: "page size"},
+				{key: "f", label: "columns"},
+				{key: "E", label: "export"},
+				{key: "g", label: "open FK table"},
+			}
+		}
 		if m.selectedTable != "" {
 			return "[2 Table Detail]", []keyHint{
-				{key: "↑/↓", label: "row"},
-				{key: "Enter", label: "inspect"},
-				{key: ",/.", label: "page"},
+				{key: "↑/↓", label: "scroll"},
 				{key: "W", label: "filter"},
-				{key: "o", label: "sort"},
+				{key: ",/.", label: "page"},
+				{key: "v", label: "view"},
 				{key: "Q", label: "query"},
 				{key: "Esc", label: "back"},
 				{key: "?", label: "help"},

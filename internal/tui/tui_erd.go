@@ -841,28 +841,28 @@ func formatTableOverviewDiagram(tables []string, graph *tableSchemaGraph, cursor
 	return res.canvas.renderWindow(0, 0, max(maxWidth, res.canvas.w), res.canvas.h), res.cursorRect.y
 }
 
-func formatTableDetailDiagram(detail *tableDetail, graph *tableSchemaGraph, showFields bool, maxWidth int) string {
+func formatTableDetailDiagram(detail *tableDetail, graph *tableSchemaGraph, maxWidth int) string {
 	if detail == nil {
 		return ""
 	}
 	boxW := min(max(32, maxWidth), 76)
 	innerW := max(20, boxW-4)
 
+	// The columns loaded with the page are the freshest; the schema graph and
+	// then the structure rows stand in when they are missing.
 	var cols []tableColumnInfo
-	if graph != nil {
+	for _, c := range detail.cols {
+		cols = append(cols, tableColumnInfo{name: c.name, dataType: c.dataType, nullable: c.nullable, key: c.key})
+	}
+	if len(cols) == 0 && graph != nil {
 		if ov := graph.byName[detail.tableName]; ov != nil {
 			cols = ov.columns
 		}
 	}
-	// Fallback to schemaRows if graph wasn't populated for this table.
-	if len(cols) == 0 && len(detail.schemaRows) > 0 {
+	if len(cols) == 0 {
 		for _, r := range detail.schemaRows {
-			if len(r) >= 2 {
-				cols = append(cols, tableColumnInfo{
-					name:     r[0],
-					dataType: r[1],
-					nullable: len(r) > 2 && strings.EqualFold(r[2], "YES"),
-				})
+			if len(r) >= 4 {
+				cols = append(cols, tableColumnInfo{name: r[0], dataType: r[2], nullable: strings.EqualFold(r[3], "YES"), key: r[1]})
 			}
 		}
 	}
@@ -871,43 +871,39 @@ func formatTableDetailDiagram(detail *tableDetail, graph *tableSchemaGraph, show
 	header := fmt.Sprintf("%s (%d fields)", detail.tableName, len(cols))
 	body.WriteString(lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render(header))
 
-	if showFields {
-		if len(cols) == 0 {
-			body.WriteString("\n" + styleMutedText.Render("(no fields)"))
-		} else {
-			// Split the width budget by measured content: the type keeps
-			// what it needs, the name truncates first.
-			maxName, maxType := 0, 0
-			for _, col := range cols {
-				maxName = max(maxName, lipgloss.Width(col.name))
-				maxType = max(maxType, lipgloss.Width(col.dataType))
-			}
-			budget := innerW - 7 // tag(3) + 3 spaces + null side
-			nameW := max(8, min(maxName, budget-8))
-			typeW := max(6, budget-nameW)
-			for _, col := range cols {
-				tag := "   "
-				if col.key != "" {
-					tag = fmt.Sprintf("%-3s", col.key)
-				}
-				nullStr := "NOT NULL"
-				if col.nullable {
-					nullStr = "NULL"
-				}
-				cName := col.name
-				if lipgloss.Width(cName) > nameW {
-					cName = ansi.Truncate(cName, nameW-1, "…")
-				}
-				dType := col.dataType
-				if lipgloss.Width(dType) > typeW {
-					dType = ansi.Truncate(dType, typeW-1, "…")
-				}
-				line := fmt.Sprintf("%s %-*s %-*s %s", tag, nameW, cName, typeW, dType, nullStr)
-				body.WriteString("\n" + line)
-			}
-		}
+	if len(cols) == 0 {
+		body.WriteString("\n" + styleMutedText.Render("(no fields)"))
 	} else {
-		body.WriteString("\n" + styleMutedText.Render("(fields hidden — press 'f' to show)"))
+		// Split the width budget by measured content: the type keeps
+		// what it needs, the name truncates first.
+		maxName, maxType := 0, 0
+		for _, col := range cols {
+			maxName = max(maxName, lipgloss.Width(col.name))
+			maxType = max(maxType, lipgloss.Width(col.dataType))
+		}
+		budget := innerW - 13 // tag, three spaces and the null side
+		nameW := max(8, min(maxName, budget-8))
+		typeW := max(6, budget-nameW)
+		for _, col := range cols {
+			tag := "   "
+			if col.key != "" {
+				tag = fmt.Sprintf("%-3s", col.key)
+			}
+			nullStr := "NOT NULL"
+			if col.nullable {
+				nullStr = "NULL"
+			}
+			cName := col.name
+			if lipgloss.Width(cName) > nameW {
+				cName = ansi.Truncate(cName, nameW-1, "…")
+			}
+			dType := col.dataType
+			if lipgloss.Width(dType) > typeW {
+				dType = ansi.Truncate(dType, typeW-1, "…")
+			}
+			line := fmt.Sprintf("%s %-*s %-*s %s", tag, nameW, cName, typeW, dType, nullStr)
+			body.WriteString("\n" + line)
+		}
 	}
 
 	box := lipgloss.NewStyle().
@@ -928,18 +924,10 @@ func formatTableDetailDiagram(detail *tableDetail, graph *tableSchemaGraph, show
 				continue
 			}
 			var line string
-			if showFields {
-				if rel.fromTable == detail.tableName {
-					line = fmt.Sprintf("  %s.%s ──▶ %s.%s", rel.fromTable, rel.fromCol, rel.toTable, rel.toCol)
-				} else {
-					line = fmt.Sprintf("  %s.%s ◀── %s.%s", detail.tableName, rel.toCol, rel.fromTable, rel.fromCol)
-				}
+			if rel.fromTable == detail.tableName {
+				line = fmt.Sprintf("  %s.%s ──▶ %s.%s", rel.fromTable, rel.fromCol, rel.toTable, rel.toCol)
 			} else {
-				if rel.fromTable == detail.tableName {
-					line = fmt.Sprintf("  %s ──▶ %s", rel.fromTable, rel.toTable)
-				} else {
-					line = fmt.Sprintf("  %s ◀── %s", detail.tableName, rel.fromTable)
-				}
+				line = fmt.Sprintf("  %s.%s ◀── %s.%s", detail.tableName, rel.toCol, rel.fromTable, rel.fromCol)
 			}
 			if !seen[line] {
 				seen[line] = true

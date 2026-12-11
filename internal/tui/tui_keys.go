@@ -2,11 +2,13 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/iqbalmu/xmdb/internal/providers"
 	"github.com/iqbalmu/xmdb/internal/state"
 )
 
@@ -61,6 +63,11 @@ func (m dashboardModel) handleConfirmKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if mode == "reset" {
 			m.startBusy(fmt.Sprintf("Resetting '%s'...", sel.db.Name))
 			return m, tea.Batch(m.spinner.Tick, resetDBCmd(m.runtimeMode, *sel, m.progressCh))
+		}
+		if mode == "deleteRow" {
+			st := m.rowDeleteState
+			m.busy = fmt.Sprintf("Deleting from '%s'...", st.table)
+			return m, tea.Batch(m.spinner.Tick, rowWriteCmd(sel.db, st.stmt, st.table, st.keyless, false))
 		}
 	}
 	return m, m.setToast("Cancelled", false)
@@ -150,9 +157,10 @@ func (m dashboardModel) handleExplorerFilterInputKey(msg tea.KeyMsg) (tea.Model,
 		m.explorerOpts.Filter = strings.TrimSpace(m.explorerFilterInput.Value())
 		m.explorerOpts.Page = 0
 		m.explorerRowCursor = 0
+		m.gridVOffset = 0
 		if sel := m.selected(); sel != nil && sel.running {
 			m.busy = fmt.Sprintf("Filtering '%s'...", m.selectedTable)
-			return m, tea.Batch(m.spinner.Tick, loadTableDetailWithOptsCmd(m.runtimeMode, sel.db, m.selectedTable, m.explorerOpts))
+			return m, tea.Batch(m.spinner.Tick, loadTableDetailWithOptsCmd(sel.db, m.selectedTable, m.explorerOpts, m.tableSchema))
 		}
 		return m, nil
 	}
@@ -344,6 +352,10 @@ func (m dashboardModel) handleCreateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, boo
 		if m.activeTab == 1 && m.logSearchQuery != "" && len(m.logMatchLines) > 0 {
 			m.logMatchCurrent = (m.logMatchCurrent + 1) % len(m.logMatchLines)
 			m.logsVP.SetYOffset(max(0, m.logMatchLines[m.logMatchCurrent]-2))
+		}
+		if m.gridViewActive() {
+			// the data grid takes 'n' for a new row
+			return m, nil, false
 		}
 		return m, nil, true
 	}
@@ -566,18 +578,11 @@ func (m dashboardModel) handleCursorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, boo
 				}
 				return m, m.startLoadDetail(), true
 			}
-		} else {
-			if m.activeTab == 2 && m.selectedTable != "" && m.tableDetail != nil && len(m.tableDetail.previewRows) > 0 {
-				if m.explorerRowCursor > 0 {
-					m.explorerRowCursor--
-					m.renderTableDetailToVP()
-					m.followExplorerCursor()
-					return m, nil, true
-				}
-			}
-			model, cmd := m.scrollRight(-1)
-			return model, cmd, true
+		} else if m.gridViewActive() {
+			return m.moveGridRow(-1)
 		}
+		model, cmd := m.scrollRight(-1)
+		return model, cmd, true
 
 	case "down", "j":
 		if m.focusPane == 0 {
@@ -591,17 +596,22 @@ func (m dashboardModel) handleCursorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, boo
 				}
 				return m, m.startLoadDetail(), true
 			}
-		} else {
-			if m.activeTab == 2 && m.selectedTable != "" && m.tableDetail != nil && len(m.tableDetail.previewRows) > 0 {
-				if m.explorerRowCursor < len(m.tableDetail.previewRows)-1 {
-					m.explorerRowCursor++
-					m.renderTableDetailToVP()
-					m.followExplorerCursor()
-					return m, nil, true
-				}
-			}
-			model, cmd := m.scrollRight(1)
-			return model, cmd, true
+		} else if m.gridViewActive() {
+			return m.moveGridRow(1)
+		}
+		model, cmd := m.scrollRight(1)
+		return model, cmd, true
+
+	case "left", "h":
+		if m.focusPane == 1 && m.gridViewActive() {
+			m.moveGridColumn(-1)
+			return m, nil, true
+		}
+
+	case "right", "l":
+		if m.focusPane == 1 && m.gridViewActive() {
+			m.moveGridColumn(1)
+			return m, nil, true
 		}
 
 	case "pgup", "ctrl+u":
@@ -615,10 +625,270 @@ func (m dashboardModel) handleCursorKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, boo
 	return m, nil, false
 }
 
+// gridViewActive reports whether the SQL data grid is the surface taking keys.
+func (m dashboardModel) gridViewActive() bool {
+	d := m.tableDetail
+	return m.focusPane == 1 && m.activeTab == 2 && m.selectedTable != "" && m.tableDetailView == detailViewData &&
+		d != nil && (d.kind == "" || d.kind == providers.EngineSQL)
+}
+
+func (m dashboardModel) moveGridRow(delta int) (tea.Model, tea.Cmd, bool) {
+	d := m.tableDetail
+	if len(d.rows) == 0 {
+		return m, nil, true
+	}
+	body := max(1, m.tableDetailVP.Height-2)
+	if next := m.explorerRowCursor + delta; next >= 0 && next < len(d.rows) {
+		m.explorerRowCursor = next
+		if next < m.gridVOffset {
+			m.gridVOffset = next
+		} else if next >= m.gridVOffset+body {
+			m.gridVOffset = next - body + 1
+		}
+	}
+	m.renderTableDetailToVP()
+	return m, nil, true
+}
+
+func (m dashboardModel) pageGridCursor(delta int) (tea.Model, tea.Cmd) {
+	d := m.tableDetail
+	if d == nil || len(d.rows) == 0 {
+		return m, nil
+	}
+	body := max(1, m.tableDetailVP.Height-2)
+	step := body
+	if delta < 0 {
+		step = -body
+	}
+	m.explorerRowCursor = clampInt(m.explorerRowCursor+step, 0, len(d.rows)-1)
+	if m.explorerRowCursor < m.gridVOffset {
+		m.gridVOffset = m.explorerRowCursor
+	} else if m.explorerRowCursor >= m.gridVOffset+body {
+		m.gridVOffset = m.explorerRowCursor - body + 1
+	}
+	m.renderTableDetailToVP()
+	return m, nil
+}
+
+func (m *dashboardModel) moveGridColumn(delta int) {
+	d := m.tableDetail
+	if d == nil {
+		return
+	}
+	hidden := m.hiddenColumnMask(d)
+	for j := m.explorerColCursor + delta; j >= 0 && j < len(d.cols); j += delta {
+		if hidden == nil || !hidden[j] {
+			m.explorerColCursor = j
+			break
+		}
+	}
+	m.ensureColumnVisible()
+	m.renderTableDetailToVP()
+}
+
+// ensureColumnVisible scrolls the column window so the focused column is
+// shown whole. A focused column that was just hidden moves to a shown one.
+func (m *dashboardModel) ensureColumnVisible() {
+	d := m.tableDetail
+	if d == nil || len(d.cols) == 0 {
+		return
+	}
+	hidden := m.hiddenColumnMask(d)
+	if hidden != nil && hidden[m.explorerColCursor] {
+		moved := false
+		for j := m.explorerColCursor; j < len(d.cols) && !moved; j++ {
+			if !hidden[j] {
+				m.explorerColCursor, moved = j, true
+			}
+		}
+		for j := m.explorerColCursor; j >= 0 && !moved; j-- {
+			if !hidden[j] {
+				m.explorerColCursor, moved = j, true
+			}
+		}
+	}
+	if hidden != nil && hidden[m.explorerColCursor] {
+		return // nothing shown to move to
+	}
+	// Scroll the window until the focused column is shown whole. A column
+	// before the window is behind the cursor's leftward moves and must pull
+	// the window back; a column past it moves the window forward. When the
+	// window already starts on the cursor, a column wider than the pane stays
+	// there drawn narrow (computeGridLayout's first-column rule).
+	widths := m.gridWidths(d)
+	for first := m.gridFirstCol; ; {
+		lay := computeGridLayout(widths, hidden, first, gridRowNumWidth(d), max(1, m.tableDetailVP.Width))
+		if lay.whole(m.explorerColCursor, widths) || lay.first == m.explorerColCursor {
+			m.gridFirstCol = lay.first
+			return
+		}
+		if lay.first > m.explorerColCursor {
+			first = m.explorerColCursor
+			continue
+		}
+		first = lay.first + 1
+	}
+}
+
+// clampGridCursor keeps the cursors inside the freshly loaded page.
+func (m *dashboardModel) clampGridCursor() {
+	d := m.tableDetail
+	if d == nil || !m.gridViewActive() {
+		return
+	}
+	m.explorerRowCursor = min(max(0, m.explorerRowCursor), max(0, len(d.rows)-1))
+	body := max(0, m.tableDetailVP.Height-2)
+	m.gridVOffset = clampInt(m.gridVOffset, 0, max(0, len(d.rows)-body))
+	m.explorerColCursor = clampInt(m.explorerColCursor, 0, max(0, len(d.cols)-1))
+	m.ensureColumnVisible()
+}
+
+// resetGridState clears everything that belongs to one open table. The page
+// size and the hidden columns last for the session.
+func (m *dashboardModel) resetGridState() {
+	m.explorerOpts = tableExplorerOpts{PageSize: m.gridPageSize}
+	m.explorerRowCursor = 0
+	m.explorerColCursor = 0
+	m.gridFirstCol = 0
+	m.gridVOffset = 0
+	m.tableDetailView = detailViewData
+	m.gridLayout = gridLayout{}
+}
+
+// openTable shows tableName in the detail pane and loads its first page.
+func (m *dashboardModel) openTable(tableName, filter string) tea.Cmd {
+	m.selectedTable = tableName
+	m.tableDetail = nil
+	m.resetGridState()
+	m.explorerOpts.Filter = filter
+	sel := m.selected()
+	if sel == nil || !sel.running {
+		return nil
+	}
+	m.busy = fmt.Sprintf("Inspecting '%s'...", tableName)
+	return tea.Batch(m.spinner.Tick, loadTableDetailWithOptsCmd(sel.db, tableName, m.explorerOpts, m.tableSchema))
+}
+
+// reloadGrid loads the current page again, keeping the cursors where they are.
+func (m dashboardModel) reloadGrid(reason string) (tea.Model, tea.Cmd, bool) {
+	sel := m.selected()
+	if sel == nil || !sel.running {
+		return m, nil, true
+	}
+	m.busy = reason
+	return m, tea.Batch(m.spinner.Tick,
+		loadTableDetailWithOptsCmd(sel.db, m.selectedTable, m.explorerOpts, m.tableSchema)), true
+}
+
+// sortGridByColumn cycles the focused column: ascending, descending, off.
+func (m dashboardModel) sortGridByColumn() (tea.Model, tea.Cmd, bool) {
+	d := m.tableDetail
+	if d == nil || len(d.cols) == 0 {
+		return m, nil, true
+	}
+	name := d.cols[min(max(0, m.explorerColCursor), len(d.cols)-1)].name
+	switch {
+	case m.explorerOpts.SortCol != name:
+		m.explorerOpts.SortCol, m.explorerOpts.SortDesc = name, false
+	case !m.explorerOpts.SortDesc:
+		m.explorerOpts.SortDesc = true
+	default:
+		m.explorerOpts.SortCol, m.explorerOpts.SortDesc = "", false
+	}
+	m.explorerOpts.Page = 0
+	m.explorerRowCursor = 0
+	m.gridVOffset = 0
+	return m.reloadGrid(fmt.Sprintf("Sorting '%s'...", m.selectedTable))
+}
+
+func (m dashboardModel) cycleGridPageSize(delta int) (tea.Model, tea.Cmd, bool) {
+	sizes := []int{50, 100, 200}
+	idx := slices.Index(sizes, m.gridPageSize)
+	if idx < 0 {
+		idx = 0
+	}
+	size := sizes[clampInt(idx+delta, 0, len(sizes)-1)]
+	if size == m.gridPageSize {
+		return m, nil, true
+	}
+	m.gridPageSize = size
+	m.explorerOpts.PageSize = size
+	m.explorerOpts.Page = 0
+	m.explorerRowCursor = 0
+	m.gridVOffset = 0
+	return m.reloadGrid(fmt.Sprintf("Loading %d rows per page...", size))
+}
+
+func (m dashboardModel) openCopyMenu() (tea.Model, tea.Cmd, bool) {
+	d := m.tableDetail
+	sel := m.selected()
+	if d == nil || sel == nil || len(d.rows) == 0 || len(d.cols) == 0 {
+		return m, nil, true
+	}
+	m.copyMenuState = newCopyMenuState(d, sel.db.Provider,
+		min(max(0, m.explorerRowCursor), len(d.rows)-1), min(max(0, m.explorerColCursor), len(d.cols)-1))
+	m.modal = modalCopyMenu
+	return m, nil, true
+}
+
+func (m dashboardModel) openGridExport() (tea.Model, tea.Cmd, bool) {
+	sel := m.selected()
+	if sel == nil || !sel.running || m.busy != "" {
+		return m, m.setToast("Database must be running to export rows", true), true
+	}
+	m.exportState = newExportModalState(sel.db.Name, m.selectedTable)
+	m.modal = modalExport
+	return m, textinput.Blink, true
+}
+
+// jumpToForeignKey opens the table a foreign key points at, filtered to the
+// referenced row.
+func (m dashboardModel) jumpToForeignKey() (tea.Model, tea.Cmd, bool) {
+	d := m.tableDetail
+	if d == nil || len(d.rows) == 0 || len(d.cols) == 0 {
+		return m, nil, true
+	}
+	rowIdx := min(max(0, m.explorerRowCursor), len(d.rows)-1)
+	colIdx := min(max(0, m.explorerColCursor), len(d.cols)-1)
+	col := d.cols[colIdx]
+	var target *tableRelation
+	if m.tableSchema != nil {
+		for i := range m.tableSchema.relations {
+			rel := &m.tableSchema.relations[i]
+			if rel.fromTable == d.tableName && rel.fromCol == col.name {
+				target = rel
+				break
+			}
+		}
+	}
+	if target == nil {
+		return m, m.setToast(fmt.Sprintf("%s is not a foreign key", col.name), true), true
+	}
+	if d.rows[rowIdx][colIdx] == nil {
+		return m, m.setToast(fmt.Sprintf("%s is NULL: nothing to open", col.name), true), true
+	}
+	sel := m.selected()
+	if sel == nil || !sel.running || m.busy != "" {
+		return m, nil, true
+	}
+	if !slices.Contains(m.detailTables, target.toTable) {
+		return m, m.setToast(fmt.Sprintf("Referenced table %s is not in this database", target.toTable), true), true
+	}
+	literal, ok := gridDialectFor(sel.db.Provider).literal(d.rows[rowIdx][colIdx])
+	if !ok {
+		return m, m.setToast("Cannot build a filter for this value type", true), true
+	}
+	dialect := gridDialectFor(sel.db.Provider)
+	filter := dialect.ident(target.toCol) + " = " + literal
+	return m, (&m).openTable(target.toTable, filter), true
+}
+
 func (m dashboardModel) handleExplorerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+	onTablesTab := m.focusPane == 1 && m.activeTab == 2
+	inGrid := onTablesTab && m.gridViewActive()
 	switch msg.String() {
 	case "W":
-		if m.focusPane == 1 && m.activeTab == 2 && m.selectedTable != "" {
+		if onTablesTab && m.selectedTable != "" {
 			m.explorerFiltering = true
 			m.explorerFilterInput.SetValue(m.explorerOpts.Filter)
 			m.explorerFilterInput.Focus()
@@ -626,66 +896,74 @@ func (m dashboardModel) handleExplorerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, b
 		}
 
 	case "o":
-		if m.focusPane == 1 && m.activeTab == 2 && m.selectedTable != "" && m.tableDetail != nil && len(m.tableDetail.previewCols) > 0 {
-			cols := m.tableDetail.previewCols
-			if m.explorerOpts.SortCol == "" {
-				m.explorerOpts.SortCol = cols[0]
-				m.explorerOpts.SortDesc = false
-			} else if !m.explorerOpts.SortDesc {
-				m.explorerOpts.SortDesc = true
-			} else {
-				idx := -1
-				for i, c := range cols {
-					if c == m.explorerOpts.SortCol {
-						idx = i
-						break
-					}
-				}
-				if idx >= 0 && idx+1 < len(cols) {
-					m.explorerOpts.SortCol = cols[idx+1]
-					m.explorerOpts.SortDesc = false
-				} else {
-					m.explorerOpts.SortCol = ""
-					m.explorerOpts.SortDesc = false
-				}
-			}
-			m.explorerOpts.Page = 0
-			m.explorerRowCursor = 0
-			if sel := m.selected(); sel != nil && sel.running {
-				m.busy = fmt.Sprintf("Sorting '%s'...", m.selectedTable)
-				return m, tea.Batch(m.spinner.Tick, loadTableDetailWithOptsCmd(m.runtimeMode, sel.db, m.selectedTable, m.explorerOpts)), true
-			}
-			return m, nil, true
+		if inGrid {
+			return m.sortGridByColumn()
 		}
 
 	case ",":
-		if m.focusPane == 1 && m.activeTab == 2 && m.selectedTable != "" && m.explorerOpts.Page > 0 {
+		if onTablesTab && m.selectedTable != "" && m.explorerOpts.Page > 0 {
 			m.explorerOpts.Page--
 			m.explorerRowCursor = 0
-			if sel := m.selected(); sel != nil && sel.running {
-				m.busy = fmt.Sprintf("Loading page %d...", m.explorerOpts.Page+1)
-				return m, tea.Batch(m.spinner.Tick, loadTableDetailWithOptsCmd(m.runtimeMode, sel.db, m.selectedTable, m.explorerOpts)), true
-			}
-			return m, nil, true
+			m.gridVOffset = 0
+			return m.reloadGrid(fmt.Sprintf("Loading page %d...", m.explorerOpts.Page+1))
 		}
 
 	case ".":
-		if m.focusPane == 1 && m.activeTab == 2 && m.selectedTable != "" && m.tableDetail != nil {
+		if onTablesTab && m.selectedTable != "" && m.tableDetail != nil {
 			pageSize := max(1, m.tableDetail.pageSize)
 			totalPages := max(1, int((m.tableDetail.totalRows+int64(pageSize)-1)/int64(pageSize)))
 			if m.explorerOpts.Page+1 < totalPages {
 				m.explorerOpts.Page++
 				m.explorerRowCursor = 0
-				if sel := m.selected(); sel != nil && sel.running {
-					m.busy = fmt.Sprintf("Loading page %d...", m.explorerOpts.Page+1)
-					return m, tea.Batch(m.spinner.Tick, loadTableDetailWithOptsCmd(m.runtimeMode, sel.db, m.selectedTable, m.explorerOpts)), true
-				}
+				m.gridVOffset = 0
+				return m.reloadGrid(fmt.Sprintf("Loading page %d...", m.explorerOpts.Page+1))
 			}
 			return m, nil, true
 		}
 
+	case "-", "+", "=":
+		if inGrid {
+			delta := 1
+			if msg.String() == "-" {
+				delta = -1
+			}
+			return m.cycleGridPageSize(delta)
+		}
+
+	case "0":
+		if inGrid {
+			m.explorerColCursor = 0
+			m.gridFirstCol = 0
+			m.ensureColumnVisible() // column 0 may be hidden
+			m.renderTableDetailToVP()
+			return m, nil, true
+		}
+
+	case "f":
+		if onTablesTab {
+			if m.selectedTable != "" {
+				if m.tableDetailView == detailViewData {
+					return m.openColumnPicker()
+				}
+				return m, nil, true
+			}
+			m.tableShowFields = !m.tableShowFields
+			m.renderTableOverviewToVP()
+			stateLabel := "hidden"
+			if m.tableShowFields {
+				stateLabel = "shown"
+			}
+			return m, m.setToast("Table fields: "+stateLabel, false), true
+		}
+
 	case "v":
-		if m.focusPane == 1 && m.activeTab == 2 {
+		if onTablesTab {
+			// one table open: Data, Structure, Diagram
+			if d := m.tableDetail; m.selectedTable != "" && d != nil && (d.kind == "" || d.kind == providers.EngineSQL) {
+				m.tableDetailView = (m.tableDetailView + 1) % 3
+				m.renderTableDetailToVP()
+				return m, nil, true
+			}
 			m.tableViewDiagram = !m.tableViewDiagram
 			if m.selectedTable != "" {
 				m.renderTableDetailToVP()
@@ -697,6 +975,41 @@ func (m dashboardModel) handleExplorerKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, b
 				modeLabel = "diagram"
 			}
 			return m, m.setToast("Tables view: "+modeLabel, false), true
+		}
+
+	case "e":
+		if inGrid {
+			return m.openRowEditor(rowEdit, false)
+		}
+
+	case "n":
+		if inGrid {
+			return m.openRowEditor(rowInsert, false)
+		}
+
+	case "p":
+		if inGrid {
+			return m.openRowEditor(rowInsert, true)
+		}
+
+	case "d":
+		if inGrid {
+			return m.askDeleteRow()
+		}
+
+	case "c":
+		if inGrid {
+			return m.openCopyMenu()
+		}
+
+	case "g":
+		if inGrid {
+			return m.jumpToForeignKey()
+		}
+
+	case "E":
+		if inGrid {
+			return m.openGridExport()
 		}
 	}
 	return m, nil, false
@@ -875,7 +1188,7 @@ func (m dashboardModel) handleQueryKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool
 			if sel == nil || m.queryResult == nil || !m.queryResult.isSelect {
 				return m, m.setToast("Run a SELECT query before exporting", true), true
 			}
-			m.exportState = newExportModalState(sel.db.Name)
+			m.exportState = newExportModalState(sel.db.Name, "")
 			m.modal = modalExport
 			return m, textinput.Blink, true
 		}
@@ -979,19 +1292,6 @@ func (m dashboardModel) handleLogsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool)
 			}
 			return m, m.setToast("Log auto-follow: "+stateLabel, false), true
 		}
-		if m.focusPane == 1 && m.activeTab == 2 {
-			m.tableShowFields = !m.tableShowFields
-			if m.selectedTable != "" {
-				m.renderTableDetailToVP()
-			} else {
-				m.renderTableOverviewToVP()
-			}
-			stateLabel := "hidden"
-			if m.tableShowFields {
-				stateLabel = "shown"
-			}
-			return m, m.setToast("Table fields: "+stateLabel, false), true
-		}
 	}
 	return m, nil, false
 }
@@ -1013,24 +1313,14 @@ func (m dashboardModel) handleEnterKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool
 				return m, nil, true
 			}
 		} else if m.activeTab == 2 {
-			if m.selectedTable != "" && msg.String() == "enter" && m.tableDetail != nil && len(m.tableDetail.previewRows) > 0 {
-				idx := min(max(0, m.explorerRowCursor), len(m.tableDetail.previewRows)-1)
-				rowNum := m.tableDetail.page*max(1, m.tableDetail.pageSize) + idx + 1
-				title := fmt.Sprintf("Row #%d — %s", rowNum, m.selectedTable)
-				m.rowInspectState = newRowInspectModalState(title, m.tableDetail.previewCols, m.tableDetail.previewRows[idx], m.width, m.height)
-				m.modal = modalRowInspect
-				return m, nil, true
+			if m.gridViewActive() && msg.String() == "enter" && len(m.tableDetail.rows) > 0 {
+				return m.openRowEditor(rowView, false)
 			}
 			vis := m.visibleTables()
 			if m.selectedTable == "" && len(vis) > 0 && m.tableCursor < len(vis) {
 				sel := m.selected()
 				if sel != nil && sel.running {
-					tName := vis[m.tableCursor]
-					m.selectedTable = tName
-					m.explorerOpts = tableExplorerOpts{PageSize: defaultExplorerPageSize}
-					m.explorerRowCursor = 0
-					m.busy = fmt.Sprintf("Inspecting '%s'...", tName)
-					return m, tea.Batch(m.spinner.Tick, loadTableDetailWithOptsCmd(m.runtimeMode, sel.db, tName, m.explorerOpts)), true
+					return m, (&m).openTable(vis[m.tableCursor], ""), true
 				}
 			}
 		} else if m.activeTab == 3 && msg.String() == "enter" {

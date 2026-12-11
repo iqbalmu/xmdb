@@ -6,9 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/atotto/clipboard"
 	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/iqbalmu/xmdb/internal/service"
@@ -126,24 +124,6 @@ func newEditDBModalState(db *state.Database, knownGroups []string) editDBModalSt
 		groupOptions: options,
 		groupCursor:  cursor,
 		focusField:   0,
-	}
-}
-
-type rowInspectModalState struct {
-	title   string
-	jsonStr string
-	vp      viewport.Model
-}
-
-func newRowInspectModalState(title string, cols, row []string, width, height int) rowInspectModalState {
-	w := min(76, max(44, width-12))
-	h := min(24, max(8, height-10))
-	vp := viewport.New(w-6, h)
-	vp.SetContent(formatRowInspectorText(cols, row))
-	return rowInspectModalState{
-		title:   title,
-		jsonStr: formatRowAsJSON(cols, row),
-		vp:      vp,
 	}
 }
 
@@ -527,19 +507,6 @@ func renderEditDBModal(st editDBModalState, width int) string {
 	return styleModal.Width(w).Render(b.String())
 }
 
-func renderRowInspectModal(st rowInspectModalState, width int) string {
-	w := min(78, max(46, width-8))
-	var b strings.Builder
-	b.WriteString(styleModalTitle.Render(st.title) + "\n\n")
-	b.WriteString(st.vp.View() + "\n\n")
-	b.WriteString(renderKeycapHints([]keyHint{
-		{key: "↑/↓", label: "scroll"},
-		{key: "c", label: "copy JSON"},
-		{key: "Esc", label: "close"},
-	}))
-	return styleModal.Width(w).Render(b.String())
-}
-
 func renderSaveQueryModal(st saveQueryModalState, width int) string {
 	w := min(60, max(42, width-8))
 	var b strings.Builder
@@ -634,8 +601,14 @@ func (m dashboardModel) updatePowerModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd)
 		return m.handleDoctorModalKey(msg)
 	case modalEditDB:
 		return m.handleEditDBModalKey(msg)
-	case modalRowInspect:
-		return m.handleRowInspectModalKey(msg)
+	case modalRowEditor:
+		return m.handleRowEditorKey(msg)
+	case modalFieldEditor:
+		return m.handleFieldEditorKey(msg)
+	case modalCopyMenu:
+		return m.handleCopyMenuKey(msg)
+	case modalColPicker:
+		return m.handleColPickerKey(msg)
 	case modalSaveQuery:
 		return m.handleSaveQueryModalKey(msg)
 	case modalSnippets:
@@ -920,29 +893,6 @@ func (m dashboardModel) handleEditDBModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd
 		st.nameInput, cmd = st.nameInput.Update(msg)
 		st.errMsg = ""
 		return m, cmd
-	}
-	return m, nil
-}
-
-func (m dashboardModel) handleRowInspectModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc", "q", "enter":
-		m.modal = modalNone
-		return m, nil
-	case "up", "k":
-		m.rowInspectState.vp.ScrollUp(1)
-	case "down", "j":
-		m.rowInspectState.vp.ScrollDown(1)
-	case "pgup":
-		m.rowInspectState.vp.ScrollUp(8)
-	case "pgdown":
-		m.rowInspectState.vp.ScrollDown(8)
-	case "c":
-		if err := clipboard.WriteAll(m.rowInspectState.jsonStr); err != nil {
-			return m, m.setToast(fmt.Sprintf("Clipboard error: %v", err), true)
-		}
-		m.modal = modalNone
-		return m, m.setToast("Copied row JSON to clipboard", false)
 	}
 	return m, nil
 }

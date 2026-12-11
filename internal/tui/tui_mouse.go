@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -57,10 +56,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 						m.lastERDClickTable = ""
 						sel := m.selected()
 						if sel != nil && sel.running {
-							m.selectedTable = hit
-							m.tableDetailLoading = true
-							m.busy = fmt.Sprintf("Inspecting '%s'...", hit)
-							return m, tea.Batch(m.spinner.Tick, loadTableDetailCmd(m.runtimeMode, sel.db, hit))
+							return m, (&m).openTable(hit, "")
 						}
 					}
 					m.lastERDClickTable = hit
@@ -92,6 +88,9 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			m.panERD(0, -3)
 			return m, nil
 		}
+		if m.gridViewActive() {
+			return m.scrollGridRows(-3)
+		}
 		return m.scrollRight(-3)
 
 	case tea.MouseButtonWheelDown:
@@ -108,6 +107,9 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			m.erdFollow = false
 			m.panERD(0, 3)
 			return m, nil
+		}
+		if m.gridViewActive() {
+			return m.scrollGridRows(3)
 		}
 		return m.scrollRight(3)
 
@@ -138,6 +140,7 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		// Click in right pane
+		rightWasFocused := m.focusPane == 1
 		m.focusPane = 1
 		tabY := 2
 		if stacked {
@@ -167,6 +170,9 @@ func (m dashboardModel) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 				}
 			}
 			return m, nil
+		}
+		if m.gridViewActive() {
+			return m.clickGrid(msg.X, msg.Y, stacked, leftW, leftH, rightWasFocused)
 		}
 		if m.activeTab == 2 && m.selectedTable == "" && m.tableViewDiagram {
 			_, originY := m.erdCanvasOrigin()
@@ -205,4 +211,76 @@ func (m dashboardModel) erdViewSize() (int, int) {
 		h--
 	}
 	return w, h
+}
+
+// gridOrigin is the terminal cell where the grid's header line starts.
+func (m dashboardModel) gridOrigin(stacked bool, leftW, leftH int) (x, y int) {
+	x, y = leftW+4, 6
+	if stacked {
+		x, y = 2, leftH+6
+	}
+	if m.explorerFiltering {
+		y++
+	}
+	return x, y
+}
+
+// gridColumnAt maps a column of the grid to the data column drawn there.
+func (m dashboardModel) gridColumnAt(x int) int {
+	lay := m.gridLayout
+	for k, cx := range lay.colX {
+		if x >= cx && x < cx+lay.colW[k] {
+			return lay.colIdx[k]
+		}
+	}
+	return -1
+}
+
+func (m dashboardModel) scrollGridRows(delta int) (tea.Model, tea.Cmd) {
+	d := m.tableDetail
+	if d == nil {
+		return m, nil
+	}
+	body := max(1, m.tableDetailVP.Height-2)
+	m.gridVOffset = clampInt(m.gridVOffset+delta, 0, max(0, len(d.rows)-body))
+	(&m).renderTableDetailToVP()
+	return m, nil
+}
+
+// clickGrid handles a click on the data grid: the header sorts that column,
+// a row selects it at the clicked column. The first click on an unfocused
+// pane only moves the focus there.
+func (m dashboardModel) clickGrid(x, y int, stacked bool, leftW, leftH int, wasFocused bool) (tea.Model, tea.Cmd) {
+	d := m.tableDetail
+	if d == nil {
+		return m, nil
+	}
+	originX, headerY := m.gridOrigin(stacked, leftW, leftH)
+	if y < headerY {
+		return m, nil
+	}
+	colIdx := m.gridColumnAt(x - originX)
+
+	if y == headerY {
+		if !wasFocused || colIdx < 0 {
+			return m, nil
+		}
+		m.explorerColCursor = colIdx
+		next, cmd, _ := m.sortGridByColumn()
+		return next, cmd
+	}
+	if y == headerY+1 {
+		return m, nil
+	}
+	rowIdx := m.gridVOffset + (y - headerY - 2)
+	if rowIdx < 0 || rowIdx >= len(d.rows) {
+		return m, nil
+	}
+	m.explorerRowCursor = rowIdx
+	if colIdx >= 0 {
+		m.explorerColCursor = colIdx
+	}
+	(&m).ensureColumnVisible()
+	(&m).renderTableDetailToVP()
+	return m, nil
 }

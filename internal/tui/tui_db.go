@@ -18,20 +18,57 @@ type docCollectionInfo struct {
 	Count int64  `json:"count"`
 }
 
+type numberKind uint8
+
+const (
+	numberNone numberKind = iota
+	numberInt
+	numberFloat
+	numberDecimal
+)
+
+// gridColumn is the metadata the data grid and the row editor need for one
+// column of a SQL table.
+type gridColumn struct {
+	name          string
+	dataType      string // declared type as the engine reports it
+	nullable      bool
+	defVal        string // DEFAULT expression, "" when the column has none
+	serverDefault bool   // the column has a DEFAULT, including expression defaults
+	key           string // "PK", "PK,FK", "FK", "UNI", "IDX" or ""
+	unique        bool
+	autoVal       bool // serial, identity or auto_increment: the database fills it
+	generated     bool // computed by the database, never written
+	binary        bool
+	json          bool
+	boolean       bool
+	number        numberKind
+}
+
 type tableDetail struct {
-	tableName   string
-	kind        providers.EngineKind
-	schemaCols  []string
-	schemaRows  [][]string
-	previewCols []string
-	previewRows [][]string
-	rawText     string
-	totalRows   int64
-	page        int
-	pageSize    int
-	filter      string
-	sortCol     string
-	sortDesc    bool
+	tableName  string
+	kind       providers.EngineKind
+	schemaCols []string
+	schemaRows [][]string
+	rawText    string
+	totalRows  int64
+	page       int
+	pageSize   int
+	filter     string
+	sortCol    string
+	sortDesc   bool
+
+	// SQL data grid. rows keeps the driver's typed values (nil is SQL NULL) so
+	// writes can address a row with the exact values that were read; cells is
+	// the plain display text built from them.
+	cols      []gridColumn
+	rows      [][]any
+	cells     [][]string
+	colWidths []int
+	keyCols   []int // PK, else unique columns; nil when the table has no key
+	isView    bool
+	readonly  string // reason the rows cannot be written, "" when they can
+	loadTime  time.Duration
 }
 
 type tableColumnInfo struct {

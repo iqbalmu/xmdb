@@ -106,7 +106,7 @@ func TestBuildTableSelectQuery(t *testing.T) {
 func TestExportModalAndQueryHistoryNavigation(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
-	st := newExportModalState("mydb")
+	st := newExportModalState("mydb", "")
 	if st.format != "csv" || !strings.HasSuffix(st.input.Value(), ".csv") {
 		t.Fatalf("unexpected initial export state: format=%s val=%s", st.format, st.input.Value())
 	}

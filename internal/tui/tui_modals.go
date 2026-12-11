@@ -28,27 +28,43 @@ const (
 	modalSnapshots
 	modalDoctor
 	modalEditDB
-	modalRowInspect
 	modalSaveQuery
 	modalSnippets
 	modalPalette
 	modalActivityLog
+	modalRowEditor
+	modalFieldEditor
+	modalCopyMenu
+	modalColPicker
 )
 
 type exportModalState struct {
 	format string // "csv" or "json"
+	grid   bool   // exporting the open table's rows instead of the query result
 	input  textinput.Model
 	errMsg string
 }
 
-func newExportModalState(dbName string) exportModalState {
+// newExportModalState prepares an export of the query result, or of the open
+// table when tableName is set.
+func newExportModalState(dbName, tableName string) exportModalState {
 	ti := textinput.New()
 	ti.CharLimit = 256
 	ti.Width = 48
-	ti.SetValue(fmt.Sprintf("export_%s_%s.csv", dbName, time.Now().Format("20060102_150405")))
+	subject := dbName
+	if tableName != "" {
+		subject = dbName + "_" + strings.Map(func(r rune) rune {
+			if r == '.' || r == '/' || r == '\\' || r == ' ' {
+				return '_'
+			}
+			return r
+		}, tableName)
+	}
+	ti.SetValue(fmt.Sprintf("export_%s_%s.csv", subject, time.Now().Format("20060102_150405")))
 	ti.Focus()
 	return exportModalState{
 		format: "csv",
+		grid:   tableName != "",
 		input:  ti,
 	}
 }
@@ -166,14 +182,21 @@ func renderHelpModal(width int) string {
 			},
 		},
 		{
-			title: "Data Explorer, Logs & Query",
+			title: "Data Grid, Logs & Query",
 			items: [][2]string{
-				{"f / v", "Toggle log follow / table fields / diagram vs list"},
-				{"Arrows / j k", "ERD diagram: move selection (rows / columns)"},
+				{"↑↓←→ / hjkl", "Data grid: move the cell cursor"},
+				{"Enter / e", "Open row in the Row Editor / edit it"},
+				{"n / p / d", "New row / Duplicate row / Delete row"},
+				{"c / g / E", "Copy cell or row / Open FK table / Export rows"},
+				{"o / - + / f", "Sort column / Page size / Visible columns"},
+				{", / .", "Previous / Next page in the data grid"},
+				{"Ctrl+S / Ctrl+N", "Row Editor: save / toggle NULL"},
+				{"Ctrl+X / Ctrl+O", "Row Editor: edit a field as lines / show the whole statement"},
+				{"⏎ ⇥ ␍", "Line break, tab or carriage return inside a value"},
+				{"W", "Filter the open table (WHERE clause / Mongo JSON)"},
+				{"v / f", "Tables list: diagram vs list / toggle fields"},
+				{"Arrows", "ERD diagram: select a table (Enter explores it)"},
 				{"Shift+Arrows", "ERD diagram: pan canvas (0 resets the view)"},
-				{", / .", "Previous / Next page in Data Explorer"},
-				{"W / o", "Filter (WHERE/JSON) / Cycle sort column in Data Explorer"},
-				{"Enter (Row)", "Open Row / JSON Inspector modal (c to copy JSON)"},
 				{"Q", "Query selected table/key/collection in Query tab"},
 				{"i / Enter", "Focus Query/Console editor (Ctrl+R/F5 run, ↑/↓ history)"},
 				{"Ctrl+S / Ctrl+O", "Save query snippet / Open saved snippets picker"},
@@ -224,7 +247,12 @@ func renderCloneModal(sourceName string, st cloneModalState, width int) string {
 func renderExportModal(dbName string, st exportModalState, width int) string {
 	w := min(68, max(46, width-8))
 	var b strings.Builder
-	b.WriteString(styleModalTitle.Render(fmt.Sprintf("Export Query Result (%s)", dbName)) + "\n\n")
+	if st.grid {
+		b.WriteString(styleModalTitle.Render(fmt.Sprintf("Export Table Rows (%s)", dbName)) + "\n\n")
+		b.WriteString(styleGridSecondary.Render("Every row that matches the current filter and sort.") + "\n\n")
+	} else {
+		b.WriteString(styleModalTitle.Render(fmt.Sprintf("Export Query Result (%s)", dbName)) + "\n\n")
+	}
 
 	csvPill := stylePillMuted.Render("CSV")
 	jsonPill := stylePillMuted.Render("JSON")
@@ -488,6 +516,16 @@ func (m dashboardModel) updateModalKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "enter":
 			outPath := strings.TrimSpace(m.exportState.input.Value())
+			if m.exportState.grid {
+				sel := m.selected()
+				if sel == nil || m.tableDetail == nil {
+					m.exportState.errMsg = "Nothing to export"
+					return m, nil
+				}
+				m.modal = modalNone
+				m.startBusy(fmt.Sprintf("Exporting '%s'...", m.tableDetail.tableName))
+				return m, tea.Batch(m.spinner.Tick, exportGridCmd(sel.db, m.tableDetail, m.exportState.format, outPath))
+			}
 			absPath, err := exportQueryResult(m.queryResult, m.exportState.format, outPath)
 			if err != nil {
 				m.exportState.errMsg = err.Error()

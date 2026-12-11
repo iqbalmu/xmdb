@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Interactive Data Grid**: opening a SQL table now renders a real grid — sticky header and separator, a frozen row-number column, and columns sized to their widest value (capped, with `…`) instead of a flat 28-character cut. Whole columns scroll horizontally in a window with `‹N`/`›N` markers for off-screen columns and an edge peek of the next one; a cell cursor (`↑↓←→`/`hjkl`, PgUp/PgDn two rows) scrolls rows and columns into view. `0` returns to the first column, `f` opens a column visibility picker (persisted per table), `-`/`+` change the page size.
+- **Row Editor**: `Enter`/`e` open the focused row for editing — typed fields (NULL toggle `Ctrl+N`, multi-line editing `Ctrl+X`, whole-statement preview `Ctrl+O`) with a live SQL preview (`Ctrl+S` saves). `n` inserts a row, `p` duplicates the focused one, `d` deletes after confirmation. Writes go through a per-engine dialect: bound parameters for PostgreSQL/MySQL/MariaDB, inline literals where the driver needs them (ClickHouse), and key-based `WHERE` addressing (PK, else unique columns, else all columns).
+- **Grid actions**: `c` copies a cell or a whole row, `g` jumps to a table referenced by a foreign key, `E` exports the visible rows (filter and sort included) to CSV/JSON.
+- **Value hygiene in the grid**: line breaks, tabs and control characters render as visible symbols or escapes (`⏎`, `⇥`, `\x…`), invisible format characters are neutralized, binary values show as `<binary N>`, oversized JSON as a size marker, and empty strings / literal `NULL` text are quoted so they cannot be mistaken for SQL NULL.
+
+### Fixed
+- **Data grid horizontal navigation**: moving the cell cursor left now brings skipped columns back into view. The window-scroll helper only advanced forward, so after scrolling right the selected cell went off-screen as the cursor walked back; `0` also resets the cell cursor instead of only the column window.
+- **ClickHouse**: sorting a table used PostgreSQL identifier quoting for the `ORDER BY` column; table, column and sort quoting now share one `gridDialect` per engine.
+
 ## [2.1.2] - 2026-12-02
 
 ### Changed

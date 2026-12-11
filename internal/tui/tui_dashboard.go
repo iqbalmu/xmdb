@@ -153,7 +153,13 @@ type dashboardModel struct {
 	tableFilterInput    textinput.Model
 	explorerOpts        tableExplorerOpts
 	explorerRowCursor   int
-	explorerCursorLine  int // rendered line index of the selected preview row (-1 when none)
+	explorerColCursor   int
+	tableDetailView     int // one table open: 0 Data, 1 Structure, 2 Diagram
+	gridFirstCol        int // first column shown (horizontal scroll)
+	gridVOffset         int // first row shown (vertical scroll)
+	gridLayout          gridLayout
+	gridHidden          map[string]bool // hidden columns, per database, table and session
+	gridPageSize        int
 	explorerFiltering   bool
 	explorerFilterInput textinput.Model
 	erdXOffset          int
@@ -185,21 +191,25 @@ type dashboardModel struct {
 	filterInput textinput.Model
 
 	// Modals & confirmations
-	confirmMode     string // "", "remove", "reset"
-	modal           modalKind
-	backupInput     textinput.Model
-	restoreState    restoreModalState
-	createWizard    *createModel
-	cloneState      cloneModalState
-	exportState     exportModalState
-	snapshotState   snapshotModalState
-	doctorState     doctorModalState
-	editDBState     editDBModalState
-	rowInspectState rowInspectModalState
-	saveQueryState  saveQueryModalState
-	snippetsState   snippetsModalState
-	paletteState    paletteModalState
-	activity        activityLogState
+	confirmMode      string // "", "remove", "reset"
+	modal            modalKind
+	backupInput      textinput.Model
+	restoreState     restoreModalState
+	createWizard     *createModel
+	cloneState       cloneModalState
+	exportState      exportModalState
+	snapshotState    snapshotModalState
+	doctorState      doctorModalState
+	editDBState      editDBModalState
+	rowEditorState   rowEditorState
+	fieldEditorState fieldEditorState
+	copyMenuState    copyMenuState
+	colPickerState   colPickerState
+	rowDeleteState   rowDeleteState
+	saveQueryState   saveQueryModalState
+	snippetsState    snippetsModalState
+	paletteState     paletteModalState
+	activity         activityLogState
 
 	// Status & feedback
 	spinner            spinner.Model
@@ -260,6 +270,8 @@ func newDashboardModel() dashboardModel {
 		tableFilterInput:    tfi,
 		explorerFilterInput: efi,
 		explorerOpts:        tableExplorerOpts{PageSize: defaultExplorerPageSize},
+		gridHidden:          make(map[string]bool),
+		gridPageSize:        defaultExplorerPageSize,
 		queryInput:          qi,
 		queryHistory:        loadQueryHistory(),
 		savedQueries:        loadSavedQueries(),
@@ -474,8 +486,7 @@ func (m *dashboardModel) resetRightSubstate() {
 	m.tableFiltering = false
 	m.tableFilterInput.Blur()
 	m.tableFilterInput.SetValue("")
-	m.explorerOpts = tableExplorerOpts{PageSize: defaultExplorerPageSize}
-	m.explorerRowCursor = 0
+	m.resetGridState()
 	m.explorerFiltering = false
 	m.explorerFilterInput.Blur()
 	m.explorerFilterInput.SetValue("")
@@ -613,12 +624,16 @@ func (m dashboardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.setToast(msg.err.Error(), true)
 			}
 			m.tableDetail = msg.detail
-			if m.tableDetail != nil && m.explorerRowCursor >= len(m.tableDetail.previewRows) {
-				m.explorerRowCursor = max(0, len(m.tableDetail.previewRows)-1)
-			}
+			m.clampGridCursor()
 			m.renderTableDetailToVP()
 		}
 		return m, nil
+
+	case msgRowWritten:
+		return m.handleRowWritten(msg)
+
+	case msgGridExported:
+		return m.handleGridExported(msg)
 
 	case msgQueryResult:
 		m.clearBusy()
@@ -672,6 +687,9 @@ func (m dashboardModel) scrollRight(delta int) (tea.Model, tea.Cmd) {
 			m.logsVP.ScrollDown(delta)
 		}
 	case 2:
+		if m.gridViewActive() {
+			return m.pageGridCursor(delta)
+		}
 		if m.selectedTable != "" {
 			if delta < 0 {
 				m.tableDetailVP.ScrollUp(-delta)
